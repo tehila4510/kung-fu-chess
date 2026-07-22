@@ -2,6 +2,7 @@
 #include "bus/EventBus.h"
 #include "bus/GameEvent.h"
 #include "client/IMatchmaker.h"
+#include "client/RemoteBoardInput.h"
 #include "client/RemoteStateSource.h"
 #include "client/SessionBootstrap.h"
 #include "client/WebSocketClient.h"
@@ -99,13 +100,16 @@ int runOnline(const graphics::BoardLayout& layout, view::Img background,
 
     client::RemoteStateSource frameSource(client.inboundQueue());
     frameSource.setIdentity(auth.username, auth.rating);
+    EventBus bus;
+    frameSource.setEventBus(&bus);
     client::WsMatchmaker matchmaker(client, frameSource);
-    graphics::NoOpBoardInput boardInput;
+    client::RemoteBoardInput boardInput(client, frameSource);
     graphics::NoOpFrameSideEffects sideEffects;
 
     // OpenCV window is created lazily on first showFrame inside run().
+    // EventBus feeds MoveHistorySubscriber / SoundSubscriber from remote state events.
     GraphicsApplication app(layout, std::move(background), frameSource, matchmaker,
-                            boardInput, sideEffects, nullptr);
+                            boardInput, sideEffects, &bus);
     return app.run();
 }
 

@@ -109,4 +109,30 @@ ParseCommandResult parseWireCommand(const std::string& line, int rowCount,
     return result;
 }
 
+std::string formatWireMove(char color, const Position& from, const Position& to,
+                           int rowCount) {
+    const char c = normalizeColor(color);
+    if (c == '?') {
+        return "";
+    }
+    const std::string fromSq = positionToSquare(from, rowCount);
+    const std::string toSq = positionToSquare(to, rowCount);
+    if (fromSq.size() != 2 || toSq.size() != 2) {
+        return "";
+    }
+    return std::string(1, c) + "M" + fromSq + toSq;
+}
+
+std::string formatWireJump(char color, const Position& at, int rowCount) {
+    const char c = normalizeColor(color);
+    if (c == '?') {
+        return "";
+    }
+    const std::string square = positionToSquare(at, rowCount);
+    if (square.size() != 2) {
+        return "";
+    }
+    return std::string(1, c) + "J" + square;
+}
+
 }  // namespace protocol

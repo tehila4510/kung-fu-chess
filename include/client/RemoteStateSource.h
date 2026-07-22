@@ -1,6 +1,7 @@
 #ifndef REMOTE_STATE_SOURCE_H
 #define REMOTE_STATE_SOURCE_H
 
+#include "bus/EventBus.h"
 #include "client/InboundMessageQueue.h"
 #include "graphics/IFrameStateSource.h"
 #include "model/GameState.h"
@@ -25,6 +26,8 @@ public:
     explicit RemoteStateSource(InboundMessageQueue& inbound);
 
     void setIdentity(const std::string& username, int rating);
+    // When set, deserialized state events are published for history/sound HUD.
+    void setEventBus(EventBus* bus);
 
     void advance(int dtMs) override;
     GameSnapshot getSnapshot() const override;
@@ -47,6 +50,7 @@ private:
     void clearBoardCache();
 
     InboundMessageQueue& inbound_;
+    EventBus* bus_ = nullptr;
     std::string username_;
     int rating_ = 0;
     MatchPhase phase_ = MatchPhase::Lobby;

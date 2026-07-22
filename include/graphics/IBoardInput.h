@@ -14,7 +14,7 @@
 
 namespace graphics {
 
-// Board click handling. Online injects NoOp (Play button is separate).
+// Board click handling. Online injects RemoteBoardInput (Play is separate).
 class IBoardInput {
 public:
     virtual ~IBoardInput() = default;

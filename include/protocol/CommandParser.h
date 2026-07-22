@@ -34,6 +34,12 @@ struct ParseCommandResult {
 ParseCommandResult parseWireCommand(const std::string& line, int rowCount,
                                     int columnCount);
 
+// Inverse of parseWireCommand move/jump forms. color must be 'W' or 'B'.
+// Returns empty string if color/positions cannot be encoded.
+std::string formatWireMove(char color, const Position& from, const Position& to,
+                           int rowCount);
+std::string formatWireJump(char color, const Position& at, int rowCount);
+
 }  // namespace protocol
 
 #endif

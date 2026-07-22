@@ -16,7 +16,7 @@ alwaysApply: true
 | I/O | `io/` | `BoardParser`, `BoardPrinter` — parse/serialize board text |
 | Input | `input/` | `Controller`, `BoardMapper` — map user events to engine calls |
 | Graphics | `graphics/` | `Animation`, `AnimationCache` (`AnimationSpec`), `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource`, `LocalEngineStateSource` — sprites/layout; frame state abstraction; depends on `Img` only for pixels |
-| Client | `client/` | `WebSocketClient`, `InboundMessageQueue`, `SessionBootstrap`, `RemoteStateSource`, `IMatchmaker` — graphics online path (shell AUTH, Play); I/O on background thread |
+| Client | `client/` | `WebSocketClient`, `InboundMessageQueue`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` — graphics online path (shell AUTH, Play, seated moves); I/O on background thread |
 | View | `view/` | `Img` (OpenCV wrapper) + `Renderer` — composites sprites, optional White/Black history HUD + Play chrome, drives the window; never mutates `Board` |
 | Text tests | `texttests/` | `ScriptParser`, `ScriptRunner` — scripted stdin integration |
 | Bus | `bus/` | `EventBus` Observer pub/sub — score/log/sound/UI/rating events (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); `MoveHistorySubscriber` stores graphics side-panel lines + SCORE; `RatingSubscriber` updates ELO on `GameEnded`; `capturePoints()` for material; logic does not know subscribers |
@@ -40,7 +40,7 @@ The graphics stack sits on the view side and depends inward on `view/Img` only f
 ```
 graphics_main → [shell AUTH] → GraphicsApplication → IFrameStateSource + IMatchmaker + graphics(PieceVisual) + view(Renderer/Img)
 offline: LocalEngineStateSource(GameEngine) + NoOpMatchmaker + Controller/bus helpers
-online:  RemoteStateSource(queue) + WsMatchmaker(WebSocketClient)  // same WS after AUTH
+online:  RemoteStateSource(queue) + WsMatchmaker(WebSocketClient) + RemoteBoardInput(WebSocketClient)  // same WS after AUTH
 ```
 
 `GraphicsApplication` builds a wider window (`White panel | board | Black panel`) via `Img::create`, offsets `BoardMapper` to the board rect, and feeds `Renderer::HistoryHud` each frame (move lines + SCORE). Online lobby shows Play chrome until seated remote `state` messages arrive.

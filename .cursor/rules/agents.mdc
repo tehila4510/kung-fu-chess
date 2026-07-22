@@ -53,7 +53,7 @@ include/
 ├── io/          BoardParser, BoardPrinter (IBoardPrinter)
 ├── input/       Controller, BoardMapper
 ├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource, LocalEngineStateSource
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, IMatchmaker (graphics online path)
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker (graphics online path)
 ├── view/        Img (OpenCV wrapper), Renderer
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
@@ -104,7 +104,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY; thin transport dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); multi-match; auto-tick |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` | Load/scale sprites, play named state animations, read asset layout — via `Img` only; frame state via `IFrameStateSource` |
-| Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `IMatchmaker` | Graphics online path: shell AUTH then Play; I/O thread + inbound queue; no OpenCV |
+| Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` | Graphics online path: shell AUTH then Play; seated moves via wire `WMe2e4`; I/O thread + inbound queue; no OpenCV |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD + Play chrome over a wider window |
 | App | `App`, `GraphicsApplication`, `main`, `graphics_main`, `server_main` | Wire layers; console, graphics, and server entry points |
 

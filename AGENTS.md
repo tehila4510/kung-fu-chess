@@ -16,7 +16,7 @@ include/
 ├── io/          BoardParser, BoardPrinter (IBoardPrinter)
 ├── input/       Controller, BoardMapper
 ├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource, LocalEngineStateSource
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, IMatchmaker
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker
 ├── view/        Img (OpenCV wrapper), Renderer
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
@@ -45,7 +45,7 @@ CMakeLists.txt   optional CMake build
 > Users/ratings in SQLite via `AuthController` → `UserService` → `UserRepository`;
 > per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
-> Graphics online path: `graphics_main` defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap` before any OpenCV window, then `RemoteStateSource` + Play button. Pass `--offline` for local `GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` reads frame state only through `IFrameStateSource` (no online/offline branching).
+> Graphics online path: `graphics_main` defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap` before any OpenCV window, then `RemoteStateSource` + Play button + `RemoteBoardInput` for seated moves (`WMe2e4`). Pass `--offline` for local `GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` reads frame state only through `IFrameStateSource` (no online/offline branching).
 
 ## Build & verify
 

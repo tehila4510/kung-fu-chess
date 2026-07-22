@@ -25,7 +25,8 @@
 
 class GraphicsApplication {
 public:
-    // bus may be null (online). When non-null, sound/history subscribe for offline.
+    // bus may be null. When non-null, sound/history subscribe (offline local
+    // publish and/or online remote state events via RemoteStateSource).
     GraphicsApplication(graphics::BoardLayout layout, view::Img background,
                         graphics::IFrameStateSource& frameSource,
                         client::IMatchmaker& matchmaker,

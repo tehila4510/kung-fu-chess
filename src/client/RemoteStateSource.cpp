@@ -16,6 +16,10 @@ void RemoteStateSource::setIdentity(const std::string& username, int rating) {
     enterLobbyStatus();
 }
 
+void RemoteStateSource::setEventBus(EventBus* bus) {
+    bus_ = bus;
+}
+
 void RemoteStateSource::advance(int /*dtMs*/) {
     const std::vector<std::string> messages = inbound_.drain();
     for (const std::string& raw : messages) {
@@ -114,9 +118,21 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             snapshot_ = message.state.snapshot;
             motions_ = message.state.motions;
             rests_ = message.state.rests;
-            statusLine_ = "Playing as " + std::string(1, assignedColor_);
-            if (snapshot_.gameOver) {
-                statusLine_ += " — GAME OVER";
+            if (message.state.status == "rejected") {
+                const std::string& reason = message.state.reason.empty()
+                                                ? "unknown"
+                                                : message.state.reason;
+                statusLine_ = "Move rejected: " + reason;
+            } else {
+                statusLine_ = "Playing as " + std::string(1, assignedColor_);
+                if (snapshot_.gameOver) {
+                    statusLine_ += " — GAME OVER";
+                }
+            }
+            if (bus_ != nullptr) {
+                for (const GameEvent& event : message.state.events) {
+                    bus_->publish(event);
+                }
             }
             break;
         case protocol::RemoteMessageKind::Error:

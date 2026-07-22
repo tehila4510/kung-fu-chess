@@ -61,6 +61,9 @@ add_executable(KungFuChessEngineTests
     tests/MatchQueueTest.cpp
     tests/ConnectionRegistryTest.cpp
     tests/MatchCoordinatorTest.cpp
+    tests/CommandParserTest.cpp
+    src/protocol/Algebraic.cpp
+    src/protocol/CommandParser.cpp
     src/server/MatchQueue.cpp
     src/server/ConnectionRegistry.cpp
     src/server/MatchCoordinator.cpp
@@ -184,11 +187,13 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/bus/SoundSubscriber.cpp
         src/bus/MoveHistorySubscriber.cpp
         src/protocol/Algebraic.cpp
+        src/protocol/CommandParser.cpp
         src/protocol/StateDeserializer.cpp
         src/client/InboundMessageQueue.cpp
         src/client/WebSocketClient.cpp
         src/client/SessionBootstrap.cpp
         src/client/RemoteStateSource.cpp
+        src/client/RemoteBoardInput.cpp
         src/client/IMatchmaker.cpp
         src/graphics/LocalEngineStateSource.cpp
         src/graphics/IBoardInput.cpp
