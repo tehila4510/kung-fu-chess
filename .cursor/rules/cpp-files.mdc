@@ -24,6 +24,12 @@ Legacy root files (`Board.h`, `Game.h`) coexist during migration — prefer new 
 - `.cpp` files hold **all implementations**: every function and method body lives in the matching source file, never inline in the header.
 - Do not define function bodies inside headers — declare in the `.h`, define in the paired `.cpp` (e.g. `Piece::toToken()` is declared in `include/model/Piece.h` and defined in `src/model/Piece.cpp`).
 
+## Environment config — use Env in similar cases
+
+- **Ops / deploy / tunables** (ports, paths, timeouts, bcrypt, ELO knobs): use `util/Env` (`envOr` / `envOrInt` / `envOrUint16`) with a `kDefault*` fallback; declare accessors in `.h`, implement with Env in `.cpp`; add keys to `.env.example`.
+- **Do not** add a new live hardcoded `constexpr` for those categories — same pattern as `MatchQueue::eloWindow()`, `MatchRoom::reconnectTimeoutMs()`, `elo::configuredK()`.
+- **Keep `constexpr`** for game rules, UI layout, protocol tokens, animation state names.
+
 ## Includes
 
 ```cpp

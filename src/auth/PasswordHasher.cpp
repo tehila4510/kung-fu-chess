@@ -1,19 +1,23 @@
 #include "auth/PasswordHasher.h"
 
+#include "util/Env.h"
+
 #include <bcrypt/bcrypt.h>
 
 #include <stdexcept>
 
 namespace {
 
-constexpr int kBcryptWorkFactor = 10;
+constexpr int kDefaultBcryptWorkFactor = 10;
 
 }  // namespace
 
 std::string PasswordHasher::hash(const std::string& password) {
     char salt[BCRYPT_HASHSIZE];
     char out[BCRYPT_HASHSIZE];
-    if (bcrypt_gensalt(kBcryptWorkFactor, salt) != 0) {
+    const int workFactor =
+        envOrInt("BCRYPT_WORK_FACTOR", kDefaultBcryptWorkFactor);
+    if (bcrypt_gensalt(workFactor, salt) != 0) {
         throw std::runtime_error("bcrypt_gensalt failed");
     }
     if (bcrypt_hashpw(password.c_str(), salt, out) != 0) {

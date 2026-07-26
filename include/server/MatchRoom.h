@@ -46,7 +46,10 @@ class MatchRoom {
 public:
     using TimePoint = std::chrono::steady_clock::time_point;
 
-    static constexpr int kReconnectTimeoutMs = 20000;
+    // Fallback when RECONNECT_TIMEOUT_MS unset.
+    static constexpr int kDefaultReconnectTimeoutMs = 20000;
+
+    static int reconnectTimeoutMs();
 
 private:
     int matchId_ = 0;

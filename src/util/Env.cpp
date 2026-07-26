@@ -1,0 +1,120 @@
+#include "util/Env.h"
+
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <limits>
+#include <string>
+
+#ifdef _WIN32
+#include <stdlib.h>
+#endif
+
+namespace {
+
+std::string trim(std::string s) {
+    while (!s.empty() &&
+           std::isspace(static_cast<unsigned char>(s.front()))) {
+        s.erase(s.begin());
+    }
+    while (!s.empty() &&
+           std::isspace(static_cast<unsigned char>(s.back()))) {
+        s.pop_back();
+    }
+    return s;
+}
+
+std::string stripQuotes(std::string s) {
+    if (s.size() >= 2) {
+        const char a = s.front();
+        const char b = s.back();
+        if ((a == '"' && b == '"') || (a == '\'' && b == '\'')) {
+            return s.substr(1, s.size() - 2);
+        }
+    }
+    return s;
+}
+
+bool setEnvIfUnset(const std::string& key, const std::string& value) {
+    if (std::getenv(key.c_str()) != nullptr) {
+        return true;
+    }
+#ifdef _WIN32
+    return _putenv_s(key.c_str(), value.c_str()) == 0;
+#else
+    return setenv(key.c_str(), value.c_str(), 0) == 0;
+#endif
+}
+
+bool parseInt(const char* text, int& out) {
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    const long v = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0') {
+        return false;
+    }
+    if (v < std::numeric_limits<int>::min() ||
+        v > std::numeric_limits<int>::max()) {
+        return false;
+    }
+    out = static_cast<int>(v);
+    return true;
+}
+
+}  // namespace
+
+bool loadDotEnv(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) {
+        return false;
+    }
+
+    std::string line;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (line.empty() || line.front() == '#') {
+            continue;
+        }
+        if (line.rfind("export ", 0) == 0) {
+            line = trim(line.substr(7));
+        }
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) {
+            continue;
+        }
+        const std::string key = trim(line.substr(0, eq));
+        const std::string value = stripQuotes(trim(line.substr(eq + 1)));
+        if (key.empty()) {
+            continue;
+        }
+        setEnvIfUnset(key, value);
+    }
+    return true;
+}
+
+std::string envOr(const char* key, const char* fallback) {
+    const char* v = std::getenv(key);
+    if (v == nullptr || *v == '\0') {
+        return fallback != nullptr ? std::string(fallback) : std::string();
+    }
+    return std::string(v);
+}
+
+int envOrInt(const char* key, int fallback) {
+    const char* v = std::getenv(key);
+    int parsed = 0;
+    if (!parseInt(v, parsed)) {
+        return fallback;
+    }
+    return parsed;
+}
+
+std::uint16_t envOrUint16(const char* key, std::uint16_t fallback) {
+    const int v = envOrInt(key, static_cast<int>(fallback));
+    if (v < 0 || v > 65535) {
+        return fallback;
+    }
+    return static_cast<std::uint16_t>(v);
+}

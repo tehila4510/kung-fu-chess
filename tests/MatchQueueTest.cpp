@@ -150,7 +150,7 @@ TEST_CASE("MatchQueue timeout expiry boundary") {
     REQUIRE(queue.enqueue(2, 1600, t0));
 
     SUBCASE("age exactly 60000 ms is expired") {
-        const auto expired = queue.expire(t0 + Ms(MatchQueue::kQueueTimeoutMs));
+        const auto expired = queue.expire(t0 + Ms(MatchQueue::queueTimeoutMs()));
         CHECK(expired.size() == 2);
         CHECK(queue.size() == 0);
         CHECK(queue.bucketCount() == 0);
@@ -158,7 +158,7 @@ TEST_CASE("MatchQueue timeout expiry boundary") {
 
     SUBCASE("age just under 60000 ms is not expired") {
         const auto expired =
-            queue.expire(t0 + Ms(MatchQueue::kQueueTimeoutMs - 1));
+            queue.expire(t0 + Ms(MatchQueue::queueTimeoutMs() - 1));
         CHECK(expired.empty());
         CHECK(queue.contains(1));
         CHECK(queue.contains(2));
@@ -171,7 +171,7 @@ TEST_CASE("MatchQueue timeout expiry boundary") {
         REQUIRE(queue.enqueue(1, 1500, t0));
         REQUIRE(queue.enqueue(2, 1600, t0 + Ms(1000)));
         const auto expired =
-            queue.expire(t0 + Ms(MatchQueue::kQueueTimeoutMs));
+            queue.expire(t0 + Ms(MatchQueue::queueTimeoutMs()));
         REQUIRE(expired.size() == 1);
         CHECK(expired[0] == 1);
         CHECK_FALSE(queue.contains(1));
@@ -186,7 +186,7 @@ TEST_CASE("MatchQueue re-enqueue after expiry or match") {
     SUBCASE("after expiry") {
         REQUIRE(queue.enqueue(1, 1500, t0));
         const auto expired =
-            queue.expire(t0 + Ms(MatchQueue::kQueueTimeoutMs));
+            queue.expire(t0 + Ms(MatchQueue::queueTimeoutMs()));
         REQUIRE(expired.size() == 1);
         CHECK_FALSE(queue.contains(1));
 

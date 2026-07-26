@@ -20,7 +20,8 @@ AuthResult UserService::loginOrRegister(const std::string& username,
     }
 
     std::string storedHash;
-    int rating = elo::kInitialRating;
+    const int initialRating = elo::configuredInitialRating();
+    int rating = initialRating;
     if (repo_.findByUsername(username, storedHash, rating)) {
         if (!PasswordHasher::verify(password, storedHash)) {
             result.reason = "bad_password";
@@ -33,11 +34,11 @@ AuthResult UserService::loginOrRegister(const std::string& username,
     }
 
     const std::string hash = PasswordHasher::hash(password);
-    repo_.insertUser(username, hash, elo::kInitialRating);
+    repo_.insertUser(username, hash, initialRating);
 
     result.ok = true;
     result.reason = "registered";
-    result.rating = elo::kInitialRating;
+    result.rating = initialRating;
     return result;
 }
 

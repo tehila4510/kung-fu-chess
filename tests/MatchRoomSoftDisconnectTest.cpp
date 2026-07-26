@@ -57,7 +57,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
     SUBCASE("rebind rejected after deadline") {
         CHECK(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
         const auto later = now + std::chrono::milliseconds(
-                               MatchRoom::kReconnectTimeoutMs + 1);
+                               MatchRoom::reconnectTimeoutMs() + 1);
         ConnectionHdl white2 = makeHdl(aliveW2);
         const SeatRebindInfo rebound = room.tryRebindSeat("alice", white2, later);
         CHECK_FALSE(rebound.ok);
@@ -106,7 +106,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
     SUBCASE("second disconnect after rebind resets the reconnect deadline") {
         CHECK(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
         const auto almostExpired =
-            now + std::chrono::milliseconds(MatchRoom::kReconnectTimeoutMs - 500);
+            now + std::chrono::milliseconds(MatchRoom::reconnectTimeoutMs() - 500);
         ConnectionHdl white2 = makeHdl(aliveW2);
         REQUIRE(room.tryRebindSeat("alice", white2, almostExpired).ok);
 
@@ -124,7 +124,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
 
         const auto afterFullWindow =
             secondDisconnectAt +
-            std::chrono::milliseconds(MatchRoom::kReconnectTimeoutMs + 1);
+            std::chrono::milliseconds(MatchRoom::reconnectTimeoutMs() + 1);
         CHECK(room.reconnectDeadlineExpired(afterFullWindow));
     }
 

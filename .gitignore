@@ -16,6 +16,9 @@
 # Local SQLite user DB (created at runtime)
 /data/
 
+# Local env overrides (template: .env.example)
+.env
+
 # CMake / compiler generated
 CMakeFiles/
 CMakeCache.txt

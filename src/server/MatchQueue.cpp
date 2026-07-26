@@ -1,6 +1,16 @@
 #include "server/MatchQueue.h"
 
+#include "util/Env.h"
+
 #include <cmath>
+
+int MatchQueue::eloWindow() {
+    return envOrInt("ELO_WINDOW", kDefaultEloWindow);
+}
+
+int MatchQueue::queueTimeoutMs() {
+    return envOrInt("MATCH_QUEUE_TIMEOUT_MS", kDefaultQueueTimeoutMs);
+}
 
 bool MatchQueue::enqueue(PlayerId id, int rating, TimePoint queuedAt) {
     if (entries_.find(id) != entries_.end()) {
@@ -39,8 +49,9 @@ std::optional<MatchQueue::MatchPair> MatchQueue::tryMatch(PlayerId joiner) {
     }
 
     const int rating = joinerIt->second.rating;
-    const int low = rating - kEloWindow;
-    const int high = rating + kEloWindow;
+    const int window = eloWindow();
+    const int low = rating - window;
+    const int high = rating + window;
 
     auto begin = buckets_.lower_bound(low);
     auto end = buckets_.upper_bound(high);
@@ -58,7 +69,7 @@ std::optional<MatchQueue::MatchPair> MatchQueue::tryMatch(PlayerId joiner) {
             if (candIt == entries_.end()) {
                 continue;
             }
-            if (std::abs(candIt->second.rating - rating) > kEloWindow) {
+            if (std::abs(candIt->second.rating - rating) > window) {
                 continue;
             }
             if (!found || candIt->second.queuedAt < bestTime) {
@@ -85,7 +96,7 @@ std::vector<MatchQueue::PlayerId> MatchQueue::expire(TimePoint now) {
             std::chrono::duration_cast<std::chrono::milliseconds>(
                 now - entry.second.queuedAt)
                 .count();
-        if (ageMs >= kQueueTimeoutMs) {
+        if (ageMs >= queueTimeoutMs()) {
             expired.push_back(entry.first);
         }
     }

@@ -2,20 +2,24 @@
 
 #include "protocol/StateSerializer.h"
 #include "server/MatchQueue.h"
+#include "util/Env.h"
 
 #include <chrono>
 #include <iostream>
 #include <sstream>
 
 WebSocketServer::WebSocketServer(const std::string& dbPath)
-    : logger_("logs/server.log"),
-      usersRepo_(dbPath),
+    : port_(envOrUint16("WS_PORT", 9002)),
+      tickMs_(envOrInt("SERVER_TICK_MS", 50)),
+      logger_(envOr("SERVER_LOG_PATH", "logs/server.log")),
+      usersRepo_(dbPath.empty() ? envOr("USERS_DB_PATH", "data/users.db") : dbPath),
       users_(usersRepo_, &logger_),
       auth_(users_),
       registry_(),
       matchCoordinator_(registry_),
-      roomManager_(registry_, users_, logger_.tee("MoveLog"), "assets/sounds",
-                   logger_.tee("Sound"), &logger_) {
+      roomManager_(registry_, users_, logger_.tee("MoveLog"),
+                   envOr("SOUNDS_DIR", "assets/sounds"), logger_.tee("Sound"),
+                   &logger_) {
     server_.init_asio();
     server_.set_reuse_addr(true);
     server_.clear_access_channels(websocketpp::log::alevel::all);
@@ -267,7 +271,7 @@ void WebSocketServer::scheduleTick() {
     if (!tickTimer_) {
         return;
     }
-    tickTimer_->expires_after(std::chrono::milliseconds(kTickMs));
+    tickTimer_->expires_after(std::chrono::milliseconds(tickMs_));
     tickTimer_->async_wait([this](const asio::error_code& ec) { onTick(ec); });
 }
 
@@ -287,13 +291,13 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         sendJson(event.hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
-    sendAll(roomManager_.tickAll(kTickMs));
+    sendAll(roomManager_.tickAll(tickMs_));
     scheduleTick();
 }
 
 int WebSocketServer::run() {
     try {
-        server_.listen(kPort);
+        server_.listen(port_);
         server_.start_accept();
 
         tickTimer_ = std::make_unique<asio::steady_timer>(server_.get_io_service());
@@ -302,15 +306,15 @@ int WebSocketServer::run() {
 
         {
             std::ostringstream oss;
-            oss << "Kung Fu Chess WebSocket server listening on port " << kPort;
+            oss << "Kung Fu Chess WebSocket server listening on port " << port_;
             logger_.log(LogLevel::Info, "Server", oss.str());
         }
         logger_.log(LogLevel::Info, "Server",
                     "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");
         {
             std::ostringstream oss;
-            oss << "Matchmaking: ELO +/-" << MatchQueue::kEloWindow
-                << ", timeout " << (MatchQueue::kQueueTimeoutMs / 1000) << "s";
+            oss << "Matchmaking: ELO +/-" << MatchQueue::eloWindow()
+                << ", timeout " << (MatchQueue::queueTimeoutMs() / 1000) << "s";
             logger_.log(LogLevel::Info, "Server", oss.str());
         }
         logger_.log(LogLevel::Info, "Server",

@@ -34,6 +34,18 @@ alwaysApply: true
 - `Position`: `{ row, col }` with `isValid()`; always bounds-check before grid access
 - Pixel coords map via `BoardMapper` / `pixelToCell(x, y)` when input layer is used
 
+## Environment config (`util/Env`) — use Env in similar cases
+
+**Do not hardcode ops / deploy / tunable settings as bare `constexpr`.** In similar cases, load them via `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) with a documented fallback, and add the key to `.env.example`.
+
+| Use Env (runtime + fallback) | Keep `constexpr` |
+|------------------------------|------------------|
+| Hosts, ports, tick rates, DB/log/asset paths | Core game rules (jump/rest durations, board semantics) |
+| Matchmaking / reconnect / auth timeouts | UI layout sizes and button geometry |
+| Bcrypt work factor, ELO K / window / initial rating | Protocol tokens, animation state names, piece kinds |
+
+Pattern: keep `kDefault*` (or equivalent) as the fallback constant; expose a static accessor or call `envOr*` at the use site in `.cpp`. Composition roots (`server_main`, `graphics_main`) call `loadDotEnv()` once before reading env.
+
 ## Constraints
 
 - When changes affect project structure, architecture, or conventions — update `agents.mdc`, `AGENTS.md`, and relevant `.cursor/rules/*.mdc` files

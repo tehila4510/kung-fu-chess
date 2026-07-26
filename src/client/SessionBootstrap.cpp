@@ -1,6 +1,7 @@
 #include "client/SessionBootstrap.h"
 
 #include "protocol/StateDeserializer.h"
+#include "util/Env.h"
 #include "util/Logger.h"
 
 #include <sstream>
@@ -15,6 +16,10 @@ bool startsWith(const std::string& line, const char* prefix) {
 }
 
 }  // namespace
+
+int SessionBootstrap::authTimeoutMs() {
+    return envOrInt("AUTH_TIMEOUT_MS", kDefaultAuthTimeoutMs);
+}
 
 BootstrapResult SessionBootstrap::run(WebSocketClient& client,
                                       const std::string& host,
@@ -50,7 +55,8 @@ BootstrapResult SessionBootstrap::run(WebSocketClient& client,
     {
         const int stepMs = 5000;
         int waited = 0;
-        while (waited < kAuthTimeoutMs) {
+        const int authTimeoutMs = SessionBootstrap::authTimeoutMs();
+        while (waited < authTimeoutMs) {
             const protocol::RemoteMessage msg = deadlineWait(stepMs);
             waited += stepMs;
             if (msg.kind == protocol::RemoteMessageKind::AuthRequired) {
@@ -96,7 +102,8 @@ BootstrapResult SessionBootstrap::run(WebSocketClient& client,
         bool done = false;
         const int stepMs = 5000;
         int waited = 0;
-        while (waited < kAuthTimeoutMs && !done) {
+        const int authTimeoutMs = SessionBootstrap::authTimeoutMs();
+        while (waited < authTimeoutMs && !done) {
             const protocol::RemoteMessage msg = deadlineWait(stepMs);
             waited += stepMs;
 

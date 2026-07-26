@@ -23,7 +23,10 @@ struct BootstrapResult {
 // Blocking shell AUTH before any OpenCV window. Uses AUTH <user> <pass> lines.
 class SessionBootstrap {
 public:
-    static constexpr int kAuthTimeoutMs = 60000;
+    // Fallback when AUTH_TIMEOUT_MS unset.
+    static constexpr int kDefaultAuthTimeoutMs = 60000;
+
+    static int authTimeoutMs();
 
     BootstrapResult run(WebSocketClient& client, const std::string& host,
                         std::uint16_t port, std::istream& in, std::ostream& out,

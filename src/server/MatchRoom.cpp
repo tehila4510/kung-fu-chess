@@ -1,5 +1,7 @@
 #include "server/MatchRoom.h"
 
+#include "util/Env.h"
+
 namespace {
 
 bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
@@ -7,6 +9,10 @@ bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
 }
 
 }  // namespace
+
+int MatchRoom::reconnectTimeoutMs() {
+    return envOrInt("RECONNECT_TIMEOUT_MS", kDefaultReconnectTimeoutMs);
+}
 
 MatchRoom::MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
                      SoundSubscriber* sound, Logger* logger)
@@ -126,7 +132,7 @@ bool MatchRoom::hasSeatAwaitingReconnect() const {
 MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
                                                  TimePoint now) {
     const TimePoint deadline =
-        now + std::chrono::milliseconds(kReconnectTimeoutMs);
+        now + std::chrono::milliseconds(reconnectTimeoutMs());
 
     if (whiteConnected_ && sameConnection(white_, hdl)) {
         whiteConnected_ = false;

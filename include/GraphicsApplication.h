@@ -69,7 +69,6 @@ private:
     static constexpr int kLeaveButtonW = 120;
     static constexpr int kLeaveButtonH = 40;
     static const std::string kWindowName;
-    static const std::string kSoundsDir;
 
     graphics::BoardLayout layout_;
     int cell_w_;

@@ -15,8 +15,12 @@ public:
     using PlayerId = int;
     using TimePoint = std::chrono::steady_clock::time_point;
 
-    static constexpr int kEloWindow = 100;
-    static constexpr int kQueueTimeoutMs = 60000;
+    // Fallbacks when ELO_WINDOW / MATCH_QUEUE_TIMEOUT_MS unset.
+    static constexpr int kDefaultEloWindow = 100;
+    static constexpr int kDefaultQueueTimeoutMs = 60000;
+
+    static int eloWindow();
+    static int queueTimeoutMs();
 
     struct MatchPair {
         PlayerId white;  // earlier queuedAt

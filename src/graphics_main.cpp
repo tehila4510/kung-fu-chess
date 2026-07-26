@@ -15,6 +15,7 @@
 #include "input/Controller.h"
 #include "model/GameState.h"
 #include "model/Position.h"
+#include "util/Env.h"
 #include "util/Logger.h"
 #include "view/Img.h"
 
@@ -25,17 +26,16 @@
 
 namespace {
 
-constexpr const char* kDefaultHost = "127.0.0.1";
-constexpr std::uint16_t kDefaultPort = 9002;
-
 struct CliOptions {
     bool offline = false;
-    std::string host = kDefaultHost;
-    std::uint16_t port = kDefaultPort;
+    std::string host;
+    std::uint16_t port = 0;
 };
 
 CliOptions parseArgs(int argc, char** argv) {
     CliOptions opts;
+    opts.host = envOr("WS_HOST", "127.0.0.1");
+    opts.port = envOrUint16("WS_PORT", 9002);
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--offline") {
@@ -46,7 +46,8 @@ CliOptions parseArgs(int argc, char** argv) {
             opts.port = static_cast<std::uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: KungFuChessGraphics [--offline] [--host H] [--port P]\n"
-                      << "  Default: online ws://127.0.0.1:9002 (shell AUTH then GUI)\n"
+                      << "  Default: online ws://WS_HOST:WS_PORT from .env "
+                         "(fallback 127.0.0.1:9002)\n"
                       << "  --offline  local GameEngine, no server\n";
             std::exit(0);
         }
@@ -124,7 +125,8 @@ int runOnline(const graphics::BoardLayout& layout, view::Img background,
 
 int main(int argc, char** argv) {
     try {
-        Logger logger("logs/client.log");
+        loadDotEnv();
+        Logger logger(envOr("CLIENT_LOG_PATH", "logs/client.log"));
         const CliOptions opts = parseArgs(argc, argv);
 
         const graphics::BoardLayout layout =

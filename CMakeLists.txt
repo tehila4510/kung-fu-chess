@@ -67,6 +67,7 @@ add_executable(KungFuChessEngineTests
     src/server/MatchQueue.cpp
     src/server/ConnectionRegistry.cpp
     src/server/MatchCoordinator.cpp
+    src/util/Env.cpp
     ${ENGINE_SOURCES}
     ${GRAPHICS_STL_SOURCES}
 )
@@ -136,6 +137,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
         src/util/Logger.cpp
+        src/util/Env.cpp
     )
     target_include_directories(KungFuChessServer PRIVATE
         ${WEBSOCKETPP_DIR}
@@ -190,6 +192,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
         src/util/Logger.cpp
+        src/util/Env.cpp
     )
     target_include_directories(KungFuChessServerTests PRIVATE
         ${WEBSOCKETPP_DIR}
@@ -273,6 +276,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/graphics/FileConfigSource.cpp
         src/graphics/BoardLayoutLoader.cpp
         src/util/Logger.cpp
+        src/util/Env.cpp
         ${GRAPHICS_ENGINE_SOURCES}
     )
     target_include_directories(KungFuChessGraphics PRIVATE

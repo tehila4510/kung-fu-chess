@@ -26,7 +26,7 @@ TEST_CASE("UserService login / register / bad password") {
         const AuthResult created = users.loginOrRegister("newbie", "secret");
         CHECK(created.ok);
         CHECK(created.reason == "registered");
-        CHECK(created.rating == elo::kInitialRating);
+        CHECK(created.rating == elo::configuredInitialRating());
         CHECK(created.rating == 1200);
     }
 

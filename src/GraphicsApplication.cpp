@@ -4,6 +4,7 @@
 #include "client/RoomDialog.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
+#include "util/Env.h"
 #include "util/Logger.h"
 
 #include <algorithm>
@@ -100,7 +101,6 @@ std::vector<std::string> formatHistoryLines(
 }  // namespace
 
 const std::string GraphicsApplication::kWindowName = "Kung Fu Chess";
-const std::string GraphicsApplication::kSoundsDir = "assets/sounds";
 
 GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
                                          view::Img background,
@@ -131,7 +131,7 @@ GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
       cache_(),
       visuals_(),
       renderer_(makeWindowBackground(std::move(background), kPanelWidth), kWindowName),
-      sound_(kSoundsDir,
+      sound_(envOr("SOUNDS_DIR", "assets/sounds"),
              logger != nullptr ? logger->tee("Sound") : std::cout),
       history_() {
     if (bus_ != nullptr) {

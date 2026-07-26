@@ -24,6 +24,7 @@
 #include <websocketpp/config/asio_no_tls.hpp>
 #include <websocketpp/server.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,10 +32,9 @@
 using WsServer = websocketpp::server<websocketpp::config::asio>;
 
 class WebSocketServer {
-    static constexpr uint16_t kPort = 9002;
-    static constexpr int kTickMs = 50;
-
     // Declared before users_/roomManager_ so Logger outlives dependents.
+    std::uint16_t port_;
+    int tickMs_;
     Logger logger_;
     WsServer server_;
     UserRepository usersRepo_;
@@ -57,7 +57,8 @@ class WebSocketServer {
     void sendAll(const std::vector<OutboundMessage>& messages);
 
 public:
-    explicit WebSocketServer(const std::string& dbPath = "data/users.db");
+    // dbPath empty → USERS_DB_PATH env (default data/users.db). Call loadDotEnv first.
+    explicit WebSocketServer(const std::string& dbPath = "");
     ~WebSocketServer();
     int run();
 };

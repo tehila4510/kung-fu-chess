@@ -60,7 +60,7 @@ include/
 ├── auth/        AuthController → UserService → UserRepository; PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
-├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log)
+├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
 ├── App.h        Composition root (console)
 └── GraphicsApplication.h  Interactive graphics frame loop (injected IFrameStateSource + IMatchmaker)
 ```
@@ -91,6 +91,17 @@ include/
 > Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends
 > `[timestamp] [LEVEL] [component] message` to `logs/server.log` (`WebSocketServer`) and
 > `logs/client.log` (`graphics_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
+> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) —
+> `server_main` / `graphics_main` load root `.env` (template: `.env.example`) for
+> infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths /
+> `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` /
+> `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` /
+> `ELO_INITIAL_RATING`).
+>
+> **Convention:** In similar cases (new ports, paths, timeouts, auth/ELO knobs),
+> **use Env** — do not introduce bare hardcoded `constexpr` for ops/tunables.
+> Keep `kDefault*` fallbacks + accessors; update `.env.example`. Game rules, UI
+> layout, and protocol tokens stay compile-time `constexpr`.
 
 ## Architecture
 
@@ -113,7 +124,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
 | Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin transport dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
-| Util | `Logger` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound |
+| Util | `Logger`, `Env` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`) |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` | Load/scale sprites, play named state animations, read asset layout — via `Img` only; frame state via `IFrameStateSource` |
 | Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` | Graphics online path: shell AUTH then Play; seated moves via wire `WMe2e4`; I/O thread + inbound queue; no OpenCV |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD + Play chrome over a wider window |

@@ -23,7 +23,7 @@ include/
 ├── auth/        AuthController → UserService → UserRepository; PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
-├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log)
+├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
 ├── App.h        Composition root (console)
 └── GraphicsApplication.h  Interactive graphics frame loop (injected IFrameStateSource + IMatchmaker)
 
@@ -54,6 +54,8 @@ CMakeLists.txt   optional CMake build
 > Graphics online path: `graphics_main` defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap` before any OpenCV window, then `RemoteStateSource` + Play button + `RemoteBoardInput` for seated moves (`WMe2e4`). Pass `--offline` for local `GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` reads frame state only through `IFrameStateSource` (no online/offline branching).
 > Seated disconnect: server keeps the seat for 20s; opponent sees countdown and the match freezes (`awaiting_reconnect`). Same-username re-AUTH rebinds the seat; timeout auto-resigns via `GameEnded(disconnect_timeout)` (ELO). Graphics auto-reconnects with retained credentials (`Reconnecting` phase); Play is only for fresh matchmaking.
 > Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends `[timestamp] [LEVEL] [component] message` to `logs/server.log` (owned by `WebSocketServer`) and `logs/client.log` (owned by `graphics_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
+> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) — `server_main` / `graphics_main` load root `.env` (template: `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths / `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
+> **Convention:** In similar cases (ports, paths, timeouts, auth/ELO knobs), **use Env** — do not add bare hardcoded `constexpr` for ops/tunables; keep `kDefault*` fallbacks and update `.env.example`. Game rules, UI layout, and protocol tokens stay `constexpr`.
 
 ## Build & verify
 
@@ -108,7 +110,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
 | Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
-| Util | `Logger` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound |
+| Util | `Logger`, `Env` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`) |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD — never mutate `Board` |
 | Text tests | `ScriptParser`, `ScriptRunner` | Scripted stdin integration |

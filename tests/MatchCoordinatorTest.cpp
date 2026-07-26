@@ -117,7 +117,7 @@ TEST_CASE("MatchCoordinator expire after timeout") {
     CHECK(registry.getClient(hdl)->state == ClientState::Queued);
 
     const auto events =
-        coordinator.expire(Clock::now() + Ms(MatchQueue::kQueueTimeoutMs + 1));
+        coordinator.expire(Clock::now() + Ms(MatchQueue::queueTimeoutMs() + 1));
     REQUIRE(events.size() == 1);
     CHECK(sameHdl(events[0].hdl, hdl));
     CHECK(registry.getClient(hdl)->state == ClientState::Authenticated);
@@ -139,7 +139,7 @@ TEST_CASE("MatchCoordinator removeFromQueue drops waiter") {
 
     // Removed id must not expire or match.
     const auto events =
-        coordinator.expire(Clock::now() + Ms(MatchQueue::kQueueTimeoutMs + 1));
+        coordinator.expire(Clock::now() + Ms(MatchQueue::queueTimeoutMs() + 1));
     CHECK(events.empty());
     CHECK(registry.getClient(first)->state == ClientState::Queued);
 

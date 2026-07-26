@@ -372,7 +372,7 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         f.users.loginOrRegister("bob", "x");
         const auto past = std::chrono::steady_clock::now() -
                           std::chrono::milliseconds(
-                              MatchRoom::kReconnectTimeoutMs + 1000);
+                              MatchRoom::reconnectTimeoutMs() + 1000);
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
 
@@ -585,7 +585,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         f.users.loginOrRegister("bob", "x");
         const auto past = std::chrono::steady_clock::now() -
                           std::chrono::milliseconds(
-                              MatchRoom::kReconnectTimeoutMs + 1000);
+                              MatchRoom::reconnectTimeoutMs() + 1000);
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
         const auto msgs = f.rooms.tickAll(16);
@@ -643,7 +643,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         const int matchId = f.registry.getClient(f.host)->matchId;
         const auto past = std::chrono::steady_clock::now() -
                           std::chrono::milliseconds(
-                              MatchRoom::kReconnectTimeoutMs + 1000);
+                              MatchRoom::reconnectTimeoutMs() + 1000);
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
         f.rooms.tickAll(16);
