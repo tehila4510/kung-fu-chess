@@ -63,7 +63,11 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
 
     matchCoordinator_.removeFromQueue(client.playerId);
 
-    if (client.state == ClientState::Seated && client.matchId >= 0) {
+    if (client.state == ClientState::WaitingInRoom) {
+        roomManager_.cancelWaitingRoom(hdl);
+        std::cout << "Player " << client.username
+                  << " disconnected while waiting in room — cancelled\n";
+    } else if (client.state == ClientState::Seated && client.matchId >= 0) {
         const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
             client.matchId, hdl, std::chrono::steady_clock::now());
         sendAll(soft.messages);
@@ -115,18 +119,10 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
             return;
         }
 
-        // When a match already has both seats filled, further AUTHs are viewers
-        // (not rejected). Full spectator broadcast is Rooms TODO.
-        // TODO: full viewer support (Rooms feature)
-        if (registry_.seatedCount() >= 2) {
-            registry_.setViewer(hdl, auth.username, auth.rating);
-            sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
-                                                        "viewer"));
-            std::cout << "Viewer " << auth.username << " authenticated (rating "
-                      << auth.rating << ")\n";
-            return;
-        }
-
+        // Always Authenticated after AUTH so CREATE_ROOM / JOIN_ROOM / PLAY can
+        // return real room/matchmaking errors (room_full, room_code_taken, …).
+        // Auto-Viewer when seatedCount>=2 hid those behind viewer_cannot_play.
+        // Explicit spectator/Viewer join remains TODO.
         registry_.setAuthenticated(hdl, auth.username, auth.rating);
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
@@ -151,8 +147,9 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
     }
 
     if (client->state == ClientState::Viewer) {
-        // TODO: full viewer support (Rooms feature)
-        if (line == "PLAY") {
+        // TODO: full viewer support (spectator broadcast)
+        if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
+            line.rfind("JOIN_ROOM", 0) == 0) {
             sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
         } else {
             sendJson(hdl, protocol::serializeErrorJson("viewer_readonly"));
@@ -160,9 +157,55 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         return;
     }
 
-    if (client->state == ClientState::Authenticated ||
-        client->state == ClientState::Queued) {
+    const bool preSeat = client->state == ClientState::Authenticated ||
+                         client->state == ClientState::Queued ||
+                         client->state == ClientState::WaitingInRoom;
+    if (preSeat) {
+        if (line.rfind("CREATE_ROOM", 0) == 0) {
+            std::string code;
+            if (line.size() > 11 && line[11] == ' ') {
+                code = line.substr(12);
+            } else if (line != "CREATE_ROOM") {
+                sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                return;
+            }
+            const RoomCommandResult created =
+                roomManager_.createWaitingRoom(hdl, code);
+            if (!created.errorReason.empty()) {
+                sendJson(hdl, protocol::serializeErrorJson(created.errorReason));
+                return;
+            }
+            sendAll(created.messages);
+            return;
+        }
+        if (line.rfind("JOIN_ROOM", 0) == 0) {
+            if (line.size() <= 10 || line[9] != ' ') {
+                sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                return;
+            }
+            const RoomCommandResult joined =
+                roomManager_.joinWaitingRoom(hdl, line.substr(10));
+            if (!joined.errorReason.empty()) {
+                sendJson(hdl, protocol::serializeErrorJson(joined.errorReason));
+                return;
+            }
+            sendAll(joined.messages);
+            return;
+        }
+        if (line == "LEAVE_ROOM") {
+            const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
+            if (!left.errorReason.empty()) {
+                sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
+                return;
+            }
+            sendAll(left.messages);
+            return;
+        }
         if (line == "PLAY") {
+            if (client->state == ClientState::WaitingInRoom) {
+                sendJson(hdl, protocol::serializeErrorJson("already_in_room"));
+                return;
+            }
             const MatchPlayResult play = matchCoordinator_.play(hdl);
             if (play.kind == MatchPlayResult::Kind::Rejected) {
                 sendJson(hdl, protocol::serializeErrorJson(play.rejectReason));
@@ -235,10 +278,11 @@ int WebSocketServer::run() {
 
         std::cout << "Kung Fu Chess WebSocket server listening on port " << kPort
                   << '\n';
-        std::cout << "Flow: AUTH <user> <pass> then PLAY to matchmake\n";
+        std::cout << "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM\n";
         std::cout << "Matchmaking: ELO +/-" << MatchQueue::kEloWindow
                   << ", timeout " << (MatchQueue::kQueueTimeoutMs / 1000)
                   << "s\n";
+        std::cout << "Rooms: CREATE_ROOM [code] | JOIN_ROOM <code> | LEAVE_ROOM\n";
         std::cout << "Commands after match: WMe2e4 | WJe2 | WAIT 100 | STATE\n";
 
         server_.run();

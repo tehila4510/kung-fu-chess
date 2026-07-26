@@ -34,7 +34,7 @@ alwaysApply: true
 
 - C++17, STL only for the engine, console app, and tests — no third-party deps there
 - Headers in `include/`, sources in `src/`
-- Build: `.\build.bat` builds and runs the app (`src\main.cpp` composition root); `.\build.bat test` builds and runs the engine test suite (includes STL graphics tests for board CSV / config / asset paths); `.\build.bat graphics-test` builds and runs OpenCV graphics unit tests; `.\build.bat server` builds the WebSocket server (requires `third_party/` deps — see README)
+- Build: `.\build.bat` builds and runs the app (`src\main.cpp` composition root); `.\build.bat test` builds and runs the engine test suite (includes STL graphics tests for board CSV / config / asset paths); `.\build.bat graphics-test` builds and runs OpenCV graphics unit tests; `.\build.bat server` builds the WebSocket server (requires `third_party/` deps — see README); `.\build.bat server-test` runs server-layer room/soft-disconnect tests
 - **Graphics only:** use the Qama Tech `Img` wrapper (`include/view/Img.h`, `src/view/Img.cpp`) from the course repo; OpenCV is allowed **only** inside that `Img` class (bundled `OpenCV_451` for `build.bat graphics` / `graphics-test`). No other graphics or rendering libraries (SDL, SFML, GLFW, etc.). Never `#include <opencv2/...>` outside `Img.h` / `Img.cpp` — all other graphics code (`graphics/`, `Renderer`, `GraphicsApplication`, `graphics_main`) goes through the `Img` API. `build.bat graphics` builds `src/graphics_main.cpp` (composition root: default online WebSocket + shell AUTH, or `--offline`) + `GraphicsApplication` (frame loop via injected `IFrameStateSource` / `IMatchmaker`, `PieceVisual` animations).
 
 ## Language
@@ -73,8 +73,9 @@ include/
 > `MatchCoordinator`/`MatchQueue` → `RoomManager`/`MatchRoom`/`GameSession` →
 > existing `GameEngine`, publishing events on the Observer `EventBus`. Clients `AUTH username password`,
 > then `PLAY` for ELO±100 matchmaking (60s → `match_not_found`); a found match seats W/B on a new
-> `MatchRoom` (multiple concurrent matches). `Viewer` stub for non-play clients; full Rooms/spectator
-> broadcast still TODO. Users/ratings in SQLite via `auth/` (`AuthController` → `UserService` →
+> `MatchRoom` (multiple concurrent matches). Private rooms via `CREATE_ROOM`/`JOIN_ROOM`/`LEAVE_ROOM`
+> (code-keyed waiting rooms on `RoomManager`; bypass ELO queue). `Viewer` stub for non-play clients;
+> full spectator broadcast still TODO. Users/ratings in SQLite via `auth/` (`AuthController` → `UserService` →
 > `UserRepository`, bcrypt hashes). Per-match `RatingSubscriber` updates ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`,
 > `promote`, `game_end`, `game_start`). Graphics shows a centered **GAME OVER** banner when the game ends,
@@ -106,7 +107,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Bus | `EventBus`, `GameEvent`, subscribers | Observer pub/sub for score/log/sound/UI/rating (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); graphics uses `MoveHistorySubscriber` for side-panel lines + SCORE; server uses `RatingSubscriber` for ELO; `capturePoints()` maps captured piece → material |
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
 | Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
-| Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY; thin transport dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); multi-match; auto-tick |
+| Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin transport dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; multi-match; auto-tick |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` | Load/scale sprites, play named state animations, read asset layout — via `Img` only; frame state via `IFrameStateSource` |
 | Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` | Graphics online path: shell AUTH then Play; seated moves via wire `WMe2e4`; I/O thread + inbound queue; no OpenCV |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD + Play chrome over a wider window |

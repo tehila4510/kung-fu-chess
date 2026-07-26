@@ -25,6 +25,10 @@ std::string serializeAuthOkJson(const std::string& username, int rating,
 
 std::string serializeSearchingJson();
 
+std::string serializeRoomWaitingJson(const std::string& code);
+
+std::string serializeRoomLeftJson();
+
 std::string serializeOpponentDisconnectedJson(int secondsRemaining);
 
 std::string serializeOpponentReconnectedJson();

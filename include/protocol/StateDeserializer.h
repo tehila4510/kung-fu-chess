@@ -17,6 +17,8 @@ enum class RemoteMessageKind {
     AuthOk,
     Error,
     Searching,
+    RoomWaiting,
+    RoomLeft,
     Welcome,
     State,
     Disconnected,
@@ -34,6 +36,10 @@ struct AuthOkPayload {
 struct WelcomePayload {
     char color = '?';
     std::string message;
+};
+
+struct RoomWaitingPayload {
+    std::string code;
 };
 
 struct RemoteStatePayload {
@@ -55,6 +61,7 @@ struct RemoteMessage {
     std::string reason;
     AuthOkPayload authOk;
     WelcomePayload welcome;
+    RoomWaitingPayload roomWaiting;
     RemoteStatePayload state;
     OpponentDisconnectedPayload opponentDisconnected;
 };

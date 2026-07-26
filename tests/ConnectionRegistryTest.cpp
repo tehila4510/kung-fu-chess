@@ -165,6 +165,37 @@ TEST_CASE("ConnectionRegistry setQueued and setAuthenticatedFromQueue") {
     CHECK(client->rating == 1550);
 }
 
+TEST_CASE("ConnectionRegistry WaitingInRoom helpers") {
+    ConnectionRegistry registry;
+    std::shared_ptr<void> alive;
+    ConnectionHdl hdl = makeHdl(alive);
+    registry.registerConnection(hdl);
+    registry.setAuthenticated(hdl, "host", 1400);
+
+    registry.setWaitingInRoom(hdl, "ABC123");
+    const ClientConn* waiting = registry.getClient(hdl);
+    REQUIRE(waiting != nullptr);
+    CHECK(waiting->state == ClientState::WaitingInRoom);
+    CHECK(waiting->roomCode == "ABC123");
+    CHECK(waiting->matchId == -1);
+    CHECK(waiting->color == '?');
+
+    registry.setAuthenticatedFromWaiting(hdl);
+    const ClientConn* back = registry.getClient(hdl);
+    REQUIRE(back != nullptr);
+    CHECK(back->state == ClientState::Authenticated);
+    CHECK(back->roomCode.empty());
+    CHECK(back->username == "host");
+    CHECK(back->rating == 1400);
+
+    registry.setWaitingInRoom(hdl, "XYZ");
+    registry.setSeated(hdl, 3, 'W');
+    const ClientConn* seated = registry.getClient(hdl);
+    REQUIRE(seated != nullptr);
+    CHECK(seated->state == ClientState::Seated);
+    CHECK(seated->roomCode.empty());
+}
+
 TEST_CASE("ConnectionRegistry setSeated and clearSeat") {
     ConnectionRegistry registry;
     std::shared_ptr<void> alive;

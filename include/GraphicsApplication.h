@@ -44,6 +44,9 @@ private:
     void publish(const GameEvent& event);
     void handleMouseClick(const std::optional<view::MouseClick>& click);
     bool hitPlayButton(int x, int y) const;
+    bool hitRoomButton(int x, int y) const;
+    bool hitLeaveButton(int x, int y) const;
+    void openRoomDialog();
     std::vector<view::PlacedSprite> buildSprites(double dt_seconds);
     std::vector<view::CellOverlay> buildLegalMoveOverlays(
         const GameSnapshot& snapshot, const std::vector<MotionView>& motions) const;
@@ -59,6 +62,10 @@ private:
     static constexpr int kPanelWidth = 220;
     static constexpr int kPlayButtonW = 120;
     static constexpr int kPlayButtonH = 40;
+    static constexpr int kRoomButtonW = 120;
+    static constexpr int kRoomButtonH = 40;
+    static constexpr int kLeaveButtonW = 120;
+    static constexpr int kLeaveButtonH = 40;
     static const std::string kWindowName;
     static const std::string kSoundsDir;
 
@@ -70,6 +77,10 @@ private:
     int panel_w_;
     int play_btn_x_ = 0;
     int play_btn_y_ = 0;
+    int room_btn_x_ = 0;
+    int room_btn_y_ = 0;
+    int leave_btn_x_ = 0;
+    int leave_btn_y_ = 0;
 
     graphics::IFrameStateSource& frameSource_;
     client::IMatchmaker& matchmaker_;

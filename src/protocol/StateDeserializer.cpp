@@ -214,6 +214,17 @@ RemoteMessage deserializeRemoteMessage(const std::string& jsonText) {
             message.kind = RemoteMessageKind::Searching;
             return message;
         }
+        if (type == "room_waiting") {
+            message.kind = RemoteMessageKind::RoomWaiting;
+            if (root.contains("code") && root["code"].is_string()) {
+                message.roomWaiting.code = root["code"].get<std::string>();
+            }
+            return message;
+        }
+        if (type == "room_left") {
+            message.kind = RemoteMessageKind::RoomLeft;
+            return message;
+        }
         if (type == "welcome") {
             message.kind = RemoteMessageKind::Welcome;
             message.welcome.color = colorFromJson(root.value("color", "?"));

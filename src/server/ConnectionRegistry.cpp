@@ -81,6 +81,7 @@ void ConnectionRegistry::setAuthenticated(ConnectionHdl hdl,
     client->state = ClientState::Authenticated;
     client->matchId = -1;
     client->color = '?';
+    client->roomCode.clear();
 }
 
 void ConnectionRegistry::setViewer(ConnectionHdl hdl, const std::string& username,
@@ -94,6 +95,7 @@ void ConnectionRegistry::setViewer(ConnectionHdl hdl, const std::string& usernam
     client->state = ClientState::Viewer;
     client->matchId = -1;
     client->color = '?';
+    client->roomCode.clear();
 }
 
 void ConnectionRegistry::setQueued(ConnectionHdl hdl) {
@@ -112,6 +114,30 @@ void ConnectionRegistry::setAuthenticatedFromQueue(ConnectionHdl hdl) {
     client->state = ClientState::Authenticated;
     client->matchId = -1;
     client->color = '?';
+    client->roomCode.clear();
+}
+
+void ConnectionRegistry::setWaitingInRoom(ConnectionHdl hdl,
+                                          const std::string& roomCode) {
+    ClientConn* client = getClient(hdl);
+    if (client == nullptr) {
+        return;
+    }
+    client->state = ClientState::WaitingInRoom;
+    client->matchId = -1;
+    client->color = '?';
+    client->roomCode = roomCode;
+}
+
+void ConnectionRegistry::setAuthenticatedFromWaiting(ConnectionHdl hdl) {
+    ClientConn* client = getClient(hdl);
+    if (client == nullptr) {
+        return;
+    }
+    client->state = ClientState::Authenticated;
+    client->matchId = -1;
+    client->color = '?';
+    client->roomCode.clear();
 }
 
 void ConnectionRegistry::setSeated(ConnectionHdl hdl, int matchId, char color) {
@@ -122,6 +148,7 @@ void ConnectionRegistry::setSeated(ConnectionHdl hdl, int matchId, char color) {
     client->state = ClientState::Seated;
     client->matchId = matchId;
     client->color = color;
+    client->roomCode.clear();
 }
 
 void ConnectionRegistry::clearSeat(ConnectionHdl hdl) {
@@ -132,4 +159,5 @@ void ConnectionRegistry::clearSeat(ConnectionHdl hdl) {
     client->state = ClientState::Authenticated;
     client->matchId = -1;
     client->color = '?';
+    client->roomCode.clear();
 }

@@ -87,14 +87,27 @@ const std::string& RemoteStateSource::bannerText() const {
     return bannerText_;
 }
 
+const std::string& RemoteStateSource::roomCode() const {
+    return roomCode_;
+}
+
 bool RemoteStateSource::isPlayVisible() const {
     return phase_ == MatchPhase::Lobby || phase_ == MatchPhase::Disconnected;
+}
+
+bool RemoteStateSource::isRoomEntryVisible() const {
+    return isPlayVisible();
+}
+
+bool RemoteStateSource::isLeaveRoomVisible() const {
+    return phase_ == MatchPhase::WaitingInRoom;
 }
 
 void RemoteStateSource::notePlayRequested() {
     if (phase_ == MatchPhase::Lobby || phase_ == MatchPhase::Disconnected) {
         phase_ = MatchPhase::Searching;
         bannerText_.clear();
+        roomCode_.clear();
         statusLine_ = "Searching for opponent...";
     }
 }
@@ -110,10 +123,11 @@ void RemoteStateSource::enterLobbyStatus() {
     phase_ = MatchPhase::Lobby;
     assignedColor_ = '?';
     bannerText_.clear();
+    roomCode_.clear();
     opponentSecondsRemaining_ = 0;
     clearBoardCache();
     statusLine_ = "Connected as " + username_ + ", rating " +
-                  std::to_string(rating_) + ". Click Play.";
+                  std::to_string(rating_) + ". Click Play or Room.";
 }
 
 void RemoteStateSource::applyOpponentDisconnected(int secondsRemaining) {
@@ -173,12 +187,25 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
         case protocol::RemoteMessageKind::Searching:
             phase_ = MatchPhase::Searching;
             bannerText_.clear();
+            roomCode_.clear();
             statusLine_ = "Searching for opponent...";
+            break;
+        case protocol::RemoteMessageKind::RoomWaiting:
+            phase_ = MatchPhase::WaitingInRoom;
+            roomCode_ = message.roomWaiting.code;
+            bannerText_ = "Room code: " + roomCode_;
+            statusLine_ = "Room code: " + roomCode_ +
+                          " — waiting. Click LEAVE (left panel) to cancel.";
+            break;
+        case protocol::RemoteMessageKind::RoomLeft:
+            enterLobbyStatus();
+            statusLine_ = "Left room. Click Play or Room.";
             break;
         case protocol::RemoteMessageKind::Welcome:
             assignedColor_ = message.welcome.color;
             phase_ = MatchPhase::Seated;
             bannerText_.clear();
+            roomCode_.clear();
             opponentSecondsRemaining_ = 0;
             statusLine_ = "Seated as " + std::string(1, assignedColor_) +
                           ". Waiting for board...";
@@ -234,11 +261,24 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 phase_ = MatchPhase::Lobby;
                 clearBoardCache();
                 bannerText_.clear();
+                roomCode_.clear();
                 statusLine_ = "No match found. Click Play to try again.";
             } else if (message.reason == "awaiting_reconnect") {
                 statusLine_ = "Match frozen — waiting for opponent to reconnect.";
+            } else if (message.reason == "not_seated" &&
+                       phase_ == MatchPhase::WaitingInRoom) {
+                statusLine_ = "Error: " + message.reason;
+            } else if (message.reason == "already_in_room" &&
+                       phase_ == MatchPhase::WaitingInRoom) {
+                statusLine_ = "Already waiting in a room.";
+            } else if (phase_ == MatchPhase::Lobby ||
+                       phase_ == MatchPhase::Disconnected) {
+                statusLine_ = "Error: " + message.reason;
             } else {
                 statusLine_ = "Error: " + message.reason;
+            }
+            if (!message.reason.empty()) {
+                std::cerr << "Server error: " << message.reason << '\n';
             }
             break;
         case protocol::RemoteMessageKind::Disconnected:

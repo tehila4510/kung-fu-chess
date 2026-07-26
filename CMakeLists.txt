@@ -153,6 +153,58 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
     if(WIN32)
         target_link_libraries(KungFuChessServer PRIVATE ws2_32 wsock32 winmm advapi32)
     endif()
+
+    add_executable(KungFuChessServerTests
+        tests/test_main.cpp
+        tests/MatchRoomSoftDisconnectTest.cpp
+        tests/RoomManagerWaitingTest.cpp
+        src/server/ConnectionRegistry.cpp
+        src/server/RoomManager.cpp
+        src/server/MatchRoom.cpp
+        src/server/MatchQueue.cpp
+        src/server/GameSession.cpp
+        src/bus/EventBus.cpp
+        src/bus/GameEvent.cpp
+        src/bus/MoveLogSubscriber.cpp
+        src/bus/SoundSubscriber.cpp
+        src/bus/RatingSubscriber.cpp
+        src/auth/UserRepository.cpp
+        src/auth/UserService.cpp
+        src/auth/PasswordHasher.cpp
+        src/auth/Elo.cpp
+        src/protocol/Algebraic.cpp
+        src/protocol/CommandParser.cpp
+        src/protocol/StateSerializer.cpp
+        src/protocol/StateDeserializer.cpp
+        src/model/Cell.cpp
+        src/model/Board.cpp
+        src/model/GameState.cpp
+        src/model/Piece.cpp
+        src/model/Position.cpp
+        src/rules/PieceRules.cpp
+        src/rules/RuleEngine.cpp
+        src/realtime/RealTimeArbiter.cpp
+        src/engine/GameEngine.cpp
+        src/io/BoardParser.cpp
+    )
+    target_include_directories(KungFuChessServerTests PRIVATE
+        ${WEBSOCKETPP_DIR}
+        ${ASIO_DIR}
+        ${JSON_DIR}
+        ${SQLITE_DIR}
+        ${BCRYPT_DIR}/include
+    )
+    target_compile_definitions(KungFuChessServerTests PRIVATE
+        ASIO_STANDALONE
+        _WEBSOCKETPP_CPP11_STL_
+        _WEBSOCKETPP_CPP11_THREAD_
+        _WIN32_WINNT=0x0601
+    )
+    target_link_libraries(KungFuChessServerTests PRIVATE sqlite3_amalgamation bcrypt_vendored)
+    if(WIN32)
+        target_link_libraries(KungFuChessServerTests PRIVATE ws2_32 wsock32 winmm advapi32)
+    endif()
+    add_test(NAME KungFuChessServerTests COMMAND KungFuChessServerTests)
 else()
     message(STATUS "Server third_party deps missing - skipping KungFuChessServer (see README)")
 endif()
@@ -195,6 +247,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/client/RemoteStateSource.cpp
         src/client/RemoteBoardInput.cpp
         src/client/IMatchmaker.cpp
+        src/client/RoomDialog.cpp
         src/graphics/LocalEngineStateSource.cpp
         src/graphics/IBoardInput.cpp
         src/graphics/IFrameSideEffects.cpp

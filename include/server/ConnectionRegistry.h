@@ -27,6 +27,7 @@ enum class ClientState {
     PendingAuth,
     Authenticated,
     Queued,
+    WaitingInRoom,
     Seated,
     Viewer
 };
@@ -38,6 +39,7 @@ struct ClientConn {
     MatchQueue::PlayerId playerId = -1;
     int matchId = -1;
     char color = '?';
+    std::string roomCode;
 };
 
 // Owns connection → client records and PlayerId ↔ ConnectionHdl maps.
@@ -62,6 +64,8 @@ public:
     void setViewer(ConnectionHdl hdl, const std::string& username, int rating);
     void setQueued(ConnectionHdl hdl);
     void setAuthenticatedFromQueue(ConnectionHdl hdl);
+    void setWaitingInRoom(ConnectionHdl hdl, const std::string& roomCode);
+    void setAuthenticatedFromWaiting(ConnectionHdl hdl);
     void setSeated(ConnectionHdl hdl, int matchId, char color);
     void clearSeat(ConnectionHdl hdl);
 };

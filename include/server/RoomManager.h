@@ -12,6 +12,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct OutboundMessage {
@@ -37,7 +38,14 @@ struct RebindOutcome {
     std::vector<OutboundMessage> messages;
 };
 
-// Owns live MatchRooms + shared move/sound subscribers. Never sends on the wire.
+struct WaitingRoom {
+    std::string code;
+    ConnectionHdl white;
+    std::string whiteUsername;
+};
+
+// Owns live MatchRooms + waiting rooms + shared move/sound subscribers.
+// Never sends on the wire.
 class RoomManager {
     using TimePoint = MatchRoom::TimePoint;
 
@@ -47,10 +55,16 @@ class RoomManager {
     SoundSubscriber sound_;
     std::map<int, std::unique_ptr<MatchRoom>> rooms_;
     int nextMatchId_ = 1;
+    std::unordered_map<std::string, WaitingRoom> waitingByCode_;
+    std::unordered_map<std::string, int> liveCodeToMatchId_;
+    std::unordered_map<int, std::string> matchIdToCode_;
 
     void appendBroadcast(const MatchRoom& room, const std::string& payload,
                          std::vector<OutboundMessage>& out) const;
     void clearConnectedSeats(MatchRoom& room);
+    void releaseLiveCode(int matchId);
+    void eraseRoom(int matchId);
+    std::string rejectIfNotAuthenticatedForRoom(const ClientConn* client) const;
 
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,
@@ -59,6 +73,12 @@ public:
 
     std::vector<OutboundMessage> createMatch(ConnectionHdl white,
                                              ConnectionHdl black);
+    RoomCommandResult createWaitingRoom(ConnectionHdl hdl,
+                                        const std::string& optionalCode);
+    RoomCommandResult joinWaitingRoom(ConnectionHdl hdl, const std::string& code);
+    RoomCommandResult cancelWaitingRoom(ConnectionHdl hdl);
+    bool isWaitingCreator(ConnectionHdl hdl) const;
+
     std::vector<OutboundMessage> tearDownMatch(int matchId,
                                                ConnectionHdl exceptHdl);
     SoftDisconnectOutcome markSeatDisconnected(int matchId, ConnectionHdl hdl,

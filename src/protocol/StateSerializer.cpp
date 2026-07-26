@@ -120,6 +120,21 @@ std::string serializeSearchingJson() {
     return root.dump();
 }
 
+std::string serializeRoomWaitingJson(const std::string& code) {
+    nlohmann::json root = {
+        { "type", "room_waiting" },
+        { "code", code }
+    };
+    return root.dump();
+}
+
+std::string serializeRoomLeftJson() {
+    nlohmann::json root = {
+        { "type", "room_left" }
+    };
+    return root.dump();
+}
+
 std::string serializeOpponentDisconnectedJson(int secondsRemaining) {
     nlohmann::json root = {
         { "type", "opponent_disconnected" },

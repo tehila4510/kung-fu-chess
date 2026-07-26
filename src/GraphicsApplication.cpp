@@ -1,6 +1,7 @@
 #include "GraphicsApplication.h"
 
 #include "bus/GameEvent.h"
+#include "client/RoomDialog.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 
@@ -115,6 +116,10 @@ GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
       panel_w_(kPanelWidth),
       play_btn_x_((kPanelWidth - kPlayButtonW) / 2),
       play_btn_y_(background.height() - kPlayButtonH - 24),
+      room_btn_x_((kPanelWidth - kRoomButtonW) / 2),
+      room_btn_y_(background.height() - kPlayButtonH - kRoomButtonH - 36),
+      leave_btn_x_((kPanelWidth - kLeaveButtonW) / 2),
+      leave_btn_y_(background.height() - kLeaveButtonH - 24),
       frameSource_(frameSource),
       matchmaker_(matchmaker),
       boardInput_(boardInput),
@@ -167,10 +172,38 @@ bool GraphicsApplication::hitPlayButton(int x, int y) const {
            y < play_btn_y_ + kPlayButtonH;
 }
 
+bool GraphicsApplication::hitRoomButton(int x, int y) const {
+    return matchmaker_.isRoomEntryVisible() && x >= room_btn_x_ &&
+           x < room_btn_x_ + kRoomButtonW && y >= room_btn_y_ &&
+           y < room_btn_y_ + kRoomButtonH;
+}
+
+bool GraphicsApplication::hitLeaveButton(int x, int y) const {
+    return matchmaker_.isLeaveRoomVisible() && x >= leave_btn_x_ &&
+           x < leave_btn_x_ + kLeaveButtonW && y >= leave_btn_y_ &&
+           y < leave_btn_y_ + kLeaveButtonH;
+}
+
+void GraphicsApplication::openRoomDialog() {
+    const client::RoomDialogResult result = client::showRoomDialog();
+    if (result.action == client::RoomDialogAction::Cancel) {
+        return;
+    }
+    if (result.action == client::RoomDialogAction::Create) {
+        matchmaker_.requestCreateRoom(result.code);
+        std::cout << "Create room requested.\n";
+        return;
+    }
+    if (result.action == client::RoomDialogAction::Join) {
+        matchmaker_.requestJoinRoom(result.code);
+        std::cout << "Join room requested.\n";
+    }
+}
+
 int GraphicsApplication::run() {
     std::cout << "Press ESC or Q (or close the window) to exit.\n";
     if (matchmaker_.isPlayVisible()) {
-        std::cout << "Click Play to enter matchmaking.\n";
+        std::cout << "Click Play to matchmake, or Room to create/join a private room.\n";
     } else {
         std::cout << "Click a piece to select it, then click a destination to move.\n";
         std::cout << "Double-click a piece to jump in place.\n";
@@ -223,6 +256,16 @@ int GraphicsApplication::run() {
         ui.play_y = play_btn_y_;
         ui.play_w = kPlayButtonW;
         ui.play_h = kPlayButtonH;
+        ui.show_room_button = matchmaker_.isRoomEntryVisible();
+        ui.room_x = room_btn_x_;
+        ui.room_y = room_btn_y_;
+        ui.room_w = kRoomButtonW;
+        ui.room_h = kRoomButtonH;
+        ui.show_leave_button = matchmaker_.isLeaveRoomVisible();
+        ui.leave_x = leave_btn_x_;
+        ui.leave_y = leave_btn_y_;
+        ui.leave_w = kLeaveButtonW;
+        ui.leave_h = kLeaveButtonH;
         ui.status_line = matchmaker_.statusLine();
 
         const int key = renderer_.showFrame(sprites, overlays, kFrameWaitMs, banner,
@@ -248,6 +291,15 @@ void GraphicsApplication::handleMouseClick(
     if (hitPlayButton(click->x, click->y)) {
         matchmaker_.requestPlay();
         std::cout << "Play requested.\n";
+        return;
+    }
+    if (hitRoomButton(click->x, click->y)) {
+        openRoomDialog();
+        return;
+    }
+    if (hitLeaveButton(click->x, click->y)) {
+        matchmaker_.requestLeaveRoom();
+        std::cout << "Leave room requested.\n";
         return;
     }
 

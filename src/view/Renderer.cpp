@@ -124,6 +124,23 @@ int Renderer::showFrame(const std::vector<PlacedSprite>& sprites,
                                         ui.play_h, 0.7, kWhite, 2);
     }
 
+    if (ui.show_room_button && ui.room_w > 0 && ui.room_h > 0) {
+        const cv::Scalar roomFill(40, 100, 160);
+        frame.draw_filled_rect(ui.room_x, ui.room_y, ui.room_w, ui.room_h, roomFill,
+                               0.85);
+        frame.put_text_centered_in_rect("ROOM", ui.room_x, ui.room_y, ui.room_w,
+                                        ui.room_h, 0.7, kWhite, 2);
+    }
+
+    if (ui.show_leave_button && ui.leave_w > 0 && ui.leave_h > 0) {
+        // Bright red-orange so LEAVE is visible on the dark White panel.
+        const cv::Scalar leaveFill(40, 80, 220);
+        frame.draw_filled_rect(ui.leave_x, ui.leave_y, ui.leave_w, ui.leave_h,
+                               leaveFill, 0.95);
+        frame.put_text_centered_in_rect("LEAVE", ui.leave_x, ui.leave_y, ui.leave_w,
+                                        ui.leave_h, 0.7, kWhite, 2);
+    }
+
     if (!banner_text.empty()) {
         if (history.panel_width > 0 && history.board_width > 0) {
             frame.draw_filled_rect(history.panel_width, 0, history.board_width,

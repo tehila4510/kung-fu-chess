@@ -46,13 +46,23 @@ struct HistoryHud {
     int board_width = 0;
 };
 
-// Optional Play button + status line drawn by Renderer (OpenCV only).
+// Optional lobby buttons + status line drawn by Renderer (OpenCV only).
 struct UiChrome {
     bool show_play_button = false;
     int play_x = 0;
     int play_y = 0;
     int play_w = 0;
     int play_h = 0;
+    bool show_room_button = false;
+    int room_x = 0;
+    int room_y = 0;
+    int room_w = 0;
+    int room_h = 0;
+    bool show_leave_button = false;
+    int leave_x = 0;
+    int leave_y = 0;
+    int leave_w = 0;
+    int leave_h = 0;
     std::string status_line;
 };
 

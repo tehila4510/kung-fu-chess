@@ -21,6 +21,7 @@ class WebSocketClient;
 enum class MatchPhase {
     Lobby,
     Searching,
+    WaitingInRoom,
     Seated,
     OpponentDisconnected,
     Reconnecting,
@@ -51,7 +52,10 @@ public:
     int rating() const;
     const std::string& statusLine() const;
     const std::string& bannerText() const;
+    const std::string& roomCode() const;
     bool isPlayVisible() const;
+    bool isRoomEntryVisible() const;
+    bool isLeaveRoomVisible() const;
     void notePlayRequested();
 
 private:
@@ -75,6 +79,7 @@ private:
     char assignedColor_ = '?';
     std::string statusLine_;
     std::string bannerText_;
+    std::string roomCode_;
     int opponentSecondsRemaining_ = 0;
 
     GameSnapshot snapshot_;

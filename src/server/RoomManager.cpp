@@ -2,13 +2,66 @@
 
 #include "protocol/StateSerializer.h"
 
+#include <cctype>
 #include <iostream>
+#include <random>
 #include <vector>
 
 namespace {
 
 bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
     return !a.owner_before(b) && !b.owner_before(a);
+}
+
+std::string trimCopy(const std::string& input) {
+    std::size_t begin = 0;
+    while (begin < input.size() &&
+           std::isspace(static_cast<unsigned char>(input[begin])) != 0) {
+        ++begin;
+    }
+    std::size_t end = input.size();
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(input[end - 1])) != 0) {
+        --end;
+    }
+    return input.substr(begin, end - begin);
+}
+
+std::string normalizeRoomCode(const std::string& input) {
+    std::string code = trimCopy(input);
+    for (char& ch : code) {
+        ch = static_cast<char>(
+            std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return code;
+}
+
+bool isValidRoomCode(const std::string& code) {
+    if (code.size() < 3 || code.size() > 16) {
+        return false;
+    }
+    for (const char ch : code) {
+        const unsigned char uch = static_cast<unsigned char>(ch);
+        if (std::isalnum(uch) == 0 && ch != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string generateRoomCodeCandidate() {
+    static constexpr char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    static constexpr int kLen = 6;
+    thread_local std::mt19937 rng{std::random_device{}()};
+    std::uniform_int_distribution<int> dist(
+        0, static_cast<int>(sizeof(kAlphabet) - 2));
+    std::string code;
+    code.reserve(kLen);
+    for (int i = 0; i < kLen; ++i) {
+        code.push_back(kAlphabet[dist(rng)]);
+    }
+    return code;
 }
 
 }  // namespace
@@ -40,6 +93,40 @@ void RoomManager::clearConnectedSeats(MatchRoom& room) {
     if (room.isBlackConnected()) {
         registry_.clearSeat(room.blackHdl());
     }
+}
+
+void RoomManager::releaseLiveCode(int matchId) {
+    auto codeIt = matchIdToCode_.find(matchId);
+    if (codeIt == matchIdToCode_.end()) {
+        return;
+    }
+    liveCodeToMatchId_.erase(codeIt->second);
+    matchIdToCode_.erase(codeIt);
+}
+
+void RoomManager::eraseRoom(int matchId) {
+    releaseLiveCode(matchId);
+    rooms_.erase(matchId);
+}
+
+std::string RoomManager::rejectIfNotAuthenticatedForRoom(
+    const ClientConn* client) const {
+    if (client == nullptr) {
+        return "not_authenticated";
+    }
+    if (client->state == ClientState::Viewer) {
+        return "viewer_cannot_play";
+    }
+    if (client->state == ClientState::Queued) {
+        return "already_searching";
+    }
+    if (client->state == ClientState::WaitingInRoom) {
+        return "already_in_room";
+    }
+    if (client->state != ClientState::Authenticated) {
+        return "not_authenticated";
+    }
+    return {};
 }
 
 std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
@@ -77,6 +164,154 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
     return out;
 }
 
+RoomCommandResult RoomManager::createWaitingRoom(
+    ConnectionHdl hdl, const std::string& optionalCode) {
+    RoomCommandResult result;
+    const ClientConn* client = registry_.getClient(hdl);
+    result.errorReason = rejectIfNotAuthenticatedForRoom(client);
+    if (!result.errorReason.empty()) {
+        return result;
+    }
+
+    std::string code = normalizeRoomCode(optionalCode);
+    if (code.empty()) {
+        bool generated = false;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            const std::string candidate = generateRoomCodeCandidate();
+            if (waitingByCode_.count(candidate) == 0 &&
+                liveCodeToMatchId_.count(candidate) == 0) {
+                code = candidate;
+                generated = true;
+                break;
+            }
+        }
+        if (!generated) {
+            result.errorReason = "room_code_generate_failed";
+            return result;
+        }
+    } else {
+        if (!isValidRoomCode(code)) {
+            result.errorReason = "invalid_room_code";
+            return result;
+        }
+        if (waitingByCode_.count(code) != 0 ||
+            liveCodeToMatchId_.count(code) != 0) {
+            result.errorReason = "room_code_taken";
+            return result;
+        }
+    }
+
+    WaitingRoom waiting;
+    waiting.code = code;
+    waiting.white = hdl;
+    waiting.whiteUsername = client->username;
+    waitingByCode_[code] = waiting;
+    registry_.setWaitingInRoom(hdl, code);
+
+    result.messages.push_back(
+        OutboundMessage{hdl, protocol::serializeRoomWaitingJson(code)});
+    std::cout << "Room " << code << " waiting (host " << client->username
+              << ")\n";
+    return result;
+}
+
+RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
+                                               const std::string& code) {
+    RoomCommandResult result;
+    const ClientConn* client = registry_.getClient(hdl);
+    result.errorReason = rejectIfNotAuthenticatedForRoom(client);
+    if (!result.errorReason.empty()) {
+        return result;
+    }
+
+    const std::string normalized = normalizeRoomCode(code);
+    if (!isValidRoomCode(normalized)) {
+        result.errorReason = "invalid_room_code";
+        return result;
+    }
+
+    auto waitingIt = waitingByCode_.find(normalized);
+    if (waitingIt == waitingByCode_.end()) {
+        if (liveCodeToMatchId_.count(normalized) != 0) {
+            result.errorReason = "room_full";
+        } else {
+            result.errorReason = "room_not_found";
+        }
+        return result;
+    }
+
+    const WaitingRoom waiting = waitingIt->second;
+    waitingByCode_.erase(waitingIt);
+
+    const int assignedMatchId = nextMatchId_;
+    result.messages = createMatch(waiting.white, hdl);
+    if (result.messages.empty()) {
+        // Restore waiting room if seating failed unexpectedly.
+        waitingByCode_[normalized] = waiting;
+        registry_.setWaitingInRoom(waiting.white, normalized);
+        result.errorReason = "not_authenticated";
+        return result;
+    }
+
+    liveCodeToMatchId_[normalized] = assignedMatchId;
+    matchIdToCode_[assignedMatchId] = normalized;
+    std::cout << "Room " << normalized << " started as match " << assignedMatchId
+              << '\n';
+    return result;
+}
+
+RoomCommandResult RoomManager::cancelWaitingRoom(ConnectionHdl hdl) {
+    RoomCommandResult result;
+    const ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr || client->state != ClientState::WaitingInRoom) {
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    const std::string code = client->roomCode.empty()
+                                 ? std::string{}
+                                 : normalizeRoomCode(client->roomCode);
+    auto waitingIt = waitingByCode_.find(code);
+    if (waitingIt == waitingByCode_.end() ||
+        !sameConnection(waitingIt->second.white, hdl)) {
+        // Fallback: scan by handle if roomCode missing/stale.
+        waitingIt = waitingByCode_.end();
+        for (auto it = waitingByCode_.begin(); it != waitingByCode_.end();
+             ++it) {
+            if (sameConnection(it->second.white, hdl)) {
+                waitingIt = it;
+                break;
+            }
+        }
+    }
+    if (waitingIt == waitingByCode_.end()) {
+        registry_.setAuthenticatedFromWaiting(hdl);
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    const std::string erasedCode = waitingIt->first;
+    waitingByCode_.erase(waitingIt);
+    registry_.setAuthenticatedFromWaiting(hdl);
+    result.messages.push_back(
+        OutboundMessage{hdl, protocol::serializeRoomLeftJson()});
+    std::cout << "Room " << erasedCode << " cancelled by host\n";
+    return result;
+}
+
+bool RoomManager::isWaitingCreator(ConnectionHdl hdl) const {
+    const ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr || client->state != ClientState::WaitingInRoom) {
+        return false;
+    }
+    for (const auto& entry : waitingByCode_) {
+        if (sameConnection(entry.second.white, hdl)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<OutboundMessage> RoomManager::tearDownMatch(
     int matchId, ConnectionHdl exceptHdl) {
     std::vector<OutboundMessage> out;
@@ -103,7 +338,7 @@ std::vector<OutboundMessage> RoomManager::tearDownMatch(
 
     resetOpponent(room.isWhiteConnected(), room.whiteHdl());
     resetOpponent(room.isBlackConnected(), room.blackHdl());
-    rooms_.erase(roomIt);
+    eraseRoom(matchId);
     return out;
 }
 
@@ -120,7 +355,7 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
     if (room.session().engine().isGameOver()) {
         outcome.kind = SoftDisconnectOutcome::Kind::AlreadyOver;
         clearConnectedSeats(room);
-        rooms_.erase(roomIt);
+        eraseRoom(matchId);
         return outcome;
     }
 
@@ -130,7 +365,7 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
     }
     if (marked == MarkDisconnectResult::DoubleDisconnect) {
         outcome.kind = SoftDisconnectOutcome::Kind::DoubleDisconnect;
-        rooms_.erase(roomIt);
+        eraseRoom(matchId);
         return outcome;
     }
 
@@ -282,11 +517,14 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
     }
 
     for (const int matchId : roomsToErase) {
-        rooms_.erase(matchId);
+        eraseRoom(matchId);
     }
     return out;
 }
 
 void RoomManager::clear() {
     rooms_.clear();
+    waitingByCode_.clear();
+    liveCodeToMatchId_.clear();
+    matchIdToCode_.clear();
 }
