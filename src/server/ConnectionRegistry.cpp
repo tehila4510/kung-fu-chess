@@ -85,7 +85,7 @@ void ConnectionRegistry::setAuthenticated(ConnectionHdl hdl,
 }
 
 void ConnectionRegistry::setViewer(ConnectionHdl hdl, const std::string& username,
-                                   int rating) {
+                                   int rating, int matchId) {
     ClientConn* client = getClient(hdl);
     if (client == nullptr) {
         return;
@@ -93,7 +93,7 @@ void ConnectionRegistry::setViewer(ConnectionHdl hdl, const std::string& usernam
     client->username = username;
     client->rating = rating;
     client->state = ClientState::Viewer;
-    client->matchId = -1;
+    client->matchId = matchId;
     client->color = '?';
     client->roomCode.clear();
 }

@@ -62,8 +62,9 @@ class RoomManager {
     void appendBroadcast(const MatchRoom& room, const std::string& payload,
                          std::vector<OutboundMessage>& out) const;
     void clearConnectedSeats(MatchRoom& room);
+    void detachSpectators(MatchRoom& room, std::vector<OutboundMessage>* out);
     void releaseLiveCode(int matchId);
-    void eraseRoom(int matchId);
+    void eraseRoom(int matchId, std::vector<OutboundMessage>* out);
     std::string rejectIfNotAuthenticatedForRoom(const ClientConn* client) const;
 
 public:
@@ -78,6 +79,7 @@ public:
     RoomCommandResult joinWaitingRoom(ConnectionHdl hdl, const std::string& code);
     RoomCommandResult cancelWaitingRoom(ConnectionHdl hdl);
     bool isWaitingCreator(ConnectionHdl hdl) const;
+    void removeSpectator(int matchId, ConnectionHdl hdl);
 
     std::vector<OutboundMessage> tearDownMatch(int matchId,
                                                ConnectionHdl exceptHdl);

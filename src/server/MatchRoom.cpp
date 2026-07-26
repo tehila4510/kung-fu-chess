@@ -89,6 +89,33 @@ const std::string& MatchRoom::blackUser() const {
     return blackUser_;
 }
 
+void MatchRoom::addSpectator(ConnectionHdl hdl) {
+    for (const ConnectionHdl& existing : spectators_) {
+        if (sameConnection(existing, hdl)) {
+            return;
+        }
+    }
+    spectators_.push_back(hdl);
+}
+
+bool MatchRoom::removeSpectator(ConnectionHdl hdl) {
+    for (auto it = spectators_.begin(); it != spectators_.end(); ++it) {
+        if (sameConnection(*it, hdl)) {
+            spectators_.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+void MatchRoom::clearSpectators() {
+    spectators_.clear();
+}
+
+const std::vector<ConnectionHdl>& MatchRoom::spectators() const {
+    return spectators_;
+}
+
 bool MatchRoom::hasSeatAwaitingReconnect() const {
     return whiteDeadline_.has_value() || blackDeadline_.has_value();
 }

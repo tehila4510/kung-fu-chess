@@ -6,8 +6,8 @@
 #include <vector>
 
 // Observer publish/subscribe bus. Publishers never know concrete subscribers.
-// Broadcast structure stays open for a future read-only spectator subscriber
-// (added later with Room/Join) — no spectator logic here yet.
+// Wire fan-out to seated players and MatchRoom spectators is RoomManager::appendBroadcast,
+// not an EventBus listener.
 class EventBus {
     std::vector<IGameEventListener*> listeners_;
 public:

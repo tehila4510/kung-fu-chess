@@ -84,6 +84,13 @@ TEST_CASE("ConnectionRegistry setViewer") {
     CHECK(client->state == ClientState::Viewer);
     CHECK(client->username == "bob");
     CHECK(client->rating == 1600);
+    CHECK(client->matchId == -1);
+    CHECK(client->color == '?');
+
+    registry.setViewer(hdl, "bob", 1600, 42);
+    CHECK(registry.getClient(hdl)->state == ClientState::Viewer);
+    CHECK(registry.getClient(hdl)->matchId == 42);
+    CHECK(registry.getClient(hdl)->color == '?');
 }
 
 TEST_CASE("ConnectionRegistry usernameAlreadyConnected") {

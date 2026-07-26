@@ -42,9 +42,11 @@ CMakeLists.txt   optional CMake build
 > Clients `AUTH username password`, then `PLAY` to enter ELO±100 matchmaking (60s timeout → `match_not_found`).
 > A match creates a `MatchRoom` with seats W/B (earlier waiter = White). Multiple concurrent matches are supported.
 > Private rooms: `CREATE_ROOM [code]` / `JOIN_ROOM <code>` / `LEAVE_ROOM` (waiting rooms on
-> `RoomManager`; host White, joiner Black). Graphics lobby has ROOM (Win32 dialog) + LEAVE while waiting.
+> `RoomManager`; host White, joiner Black). Further `JOIN_ROOM` on a live code seats `Viewer`
+> spectators on `MatchRoom` (read-only `welcome`/`state` via `appendBroadcast`; disconnect does not
+> touch soft-reconnect). Graphics lobby has ROOM (Win32 dialog) + LEAVE while waiting.
 > AUTH always authenticates as player (no auto-Viewer when two seats are filled) so
-> JOIN/CREATE return real room errors. Explicit spectator `Viewer` broadcast still TODO.
+> JOIN/CREATE return real room errors.
 > Users/ratings in SQLite via `AuthController` → `UserService` → `UserRepository`;
 > per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
@@ -103,7 +105,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Bus | `EventBus`, `GameEvent`, subscribers | Observer pub/sub for score/log/sound/UI/rating (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); graphics uses `MoveHistorySubscriber` for side-panel lines + SCORE; server uses `RatingSubscriber` for ELO; `capturePoints()` maps captured piece → material |
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
 | Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
-| Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; multi-match; auto-tick |
+| Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD — never mutate `Board` |
 | Text tests | `ScriptParser`, `ScriptRunner` | Scripted stdin integration |

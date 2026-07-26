@@ -61,7 +61,9 @@ public:
     std::size_t size() const;
 
     void setAuthenticated(ConnectionHdl hdl, const std::string& username, int rating);
-    void setViewer(ConnectionHdl hdl, const std::string& username, int rating);
+    // matchId >= 0 attaches a live-match spectator; -1 is a non-match Viewer stub.
+    void setViewer(ConnectionHdl hdl, const std::string& username, int rating,
+                   int matchId = -1);
     void setQueued(ConnectionHdl hdl);
     void setAuthenticatedFromQueue(ConnectionHdl hdl);
     void setWaitingInRoom(ConnectionHdl hdl, const std::string& roomCode);

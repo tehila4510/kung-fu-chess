@@ -83,7 +83,11 @@ void RoomManager::appendBroadcast(const MatchRoom& room,
     if (room.isBlackConnected()) {
         out.push_back(OutboundMessage{room.blackHdl(), payload});
     }
-    // TODO: full viewer support (Rooms feature)
+    for (const ConnectionHdl& spectator : room.spectators()) {
+        if (registry_.getClient(spectator) != nullptr) {
+            out.push_back(OutboundMessage{spectator, payload});
+        }
+    }
 }
 
 void RoomManager::clearConnectedSeats(MatchRoom& room) {
@@ -95,6 +99,22 @@ void RoomManager::clearConnectedSeats(MatchRoom& room) {
     }
 }
 
+void RoomManager::detachSpectators(MatchRoom& room,
+                                   std::vector<OutboundMessage>* out) {
+    for (const ConnectionHdl& hdl : room.spectators()) {
+        ClientConn* client = registry_.getClient(hdl);
+        if (client == nullptr) {
+            continue;
+        }
+        if (out != nullptr) {
+            out->push_back(
+                OutboundMessage{hdl, protocol::serializeErrorJson("match_gone")});
+        }
+        registry_.clearSeat(hdl);
+    }
+    room.clearSpectators();
+}
+
 void RoomManager::releaseLiveCode(int matchId) {
     auto codeIt = matchIdToCode_.find(matchId);
     if (codeIt == matchIdToCode_.end()) {
@@ -104,7 +124,11 @@ void RoomManager::releaseLiveCode(int matchId) {
     matchIdToCode_.erase(codeIt);
 }
 
-void RoomManager::eraseRoom(int matchId) {
+void RoomManager::eraseRoom(int matchId, std::vector<OutboundMessage>* out) {
+    auto roomIt = rooms_.find(matchId);
+    if (roomIt != rooms_.end()) {
+        detachSpectators(*roomIt->second, out);
+    }
     releaseLiveCode(matchId);
     rooms_.erase(matchId);
 }
@@ -232,11 +256,29 @@ RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
 
     auto waitingIt = waitingByCode_.find(normalized);
     if (waitingIt == waitingByCode_.end()) {
-        if (liveCodeToMatchId_.count(normalized) != 0) {
-            result.errorReason = "room_full";
-        } else {
+        auto liveIt = liveCodeToMatchId_.find(normalized);
+        if (liveIt == liveCodeToMatchId_.end()) {
             result.errorReason = "room_not_found";
+            return result;
         }
+
+        auto roomIt = rooms_.find(liveIt->second);
+        if (roomIt == rooms_.end()) {
+            result.errorReason = "match_gone";
+            return result;
+        }
+
+        MatchRoom& room = *roomIt->second;
+        registry_.setViewer(hdl, client->username, client->rating, room.matchId());
+        room.addSpectator(hdl);
+
+        result.messages.push_back(
+            OutboundMessage{hdl, protocol::serializeWelcomeJson('?')});
+        result.messages.push_back(OutboundMessage{
+            hdl, protocol::serializeGameStateJson(room.session().engine(), {},
+                                                  "ok", "spectate")});
+        std::cout << "Viewer " << client->username << " joined match "
+                  << room.matchId() << " via room " << normalized << '\n';
         return result;
     }
 
@@ -312,6 +354,14 @@ bool RoomManager::isWaitingCreator(ConnectionHdl hdl) const {
     return false;
 }
 
+void RoomManager::removeSpectator(int matchId, ConnectionHdl hdl) {
+    auto roomIt = rooms_.find(matchId);
+    if (roomIt == rooms_.end()) {
+        return;
+    }
+    roomIt->second->removeSpectator(hdl);
+}
+
 std::vector<OutboundMessage> RoomManager::tearDownMatch(
     int matchId, ConnectionHdl exceptHdl) {
     std::vector<OutboundMessage> out;
@@ -338,7 +388,7 @@ std::vector<OutboundMessage> RoomManager::tearDownMatch(
 
     resetOpponent(room.isWhiteConnected(), room.whiteHdl());
     resetOpponent(room.isBlackConnected(), room.blackHdl());
-    eraseRoom(matchId);
+    eraseRoom(matchId, &out);
     return out;
 }
 
@@ -355,7 +405,7 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
     if (room.session().engine().isGameOver()) {
         outcome.kind = SoftDisconnectOutcome::Kind::AlreadyOver;
         clearConnectedSeats(room);
-        eraseRoom(matchId);
+        eraseRoom(matchId, &outcome.messages);
         return outcome;
     }
 
@@ -365,7 +415,7 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
     }
     if (marked == MarkDisconnectResult::DoubleDisconnect) {
         outcome.kind = SoftDisconnectOutcome::Kind::DoubleDisconnect;
-        eraseRoom(matchId);
+        eraseRoom(matchId, &outcome.messages);
         return outcome;
     }
 
@@ -517,12 +567,15 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
     }
 
     for (const int matchId : roomsToErase) {
-        eraseRoom(matchId);
+        eraseRoom(matchId, &out);
     }
     return out;
 }
 
 void RoomManager::clear() {
+    for (auto& entry : rooms_) {
+        detachSpectators(*entry.second, nullptr);
+    }
     rooms_.clear();
     waitingByCode_.clear();
     liveCodeToMatchId_.clear();

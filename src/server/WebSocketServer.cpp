@@ -46,8 +46,8 @@ void WebSocketServer::sendAll(const std::vector<OutboundMessage>& messages) {
 }
 
 void WebSocketServer::onOpen(ConnectionHdl hdl) {
-    // Accept all connections. Players AUTH then PLAY; extra non-play clients
-    // use Viewer (stub until Rooms). Do not reject with server_full.
+    // Accept all connections. Players AUTH then PLAY or CREATE/JOIN_ROOM.
+    // Live-code JOIN seats Viewer spectators. Do not reject with server_full.
     registry_.registerConnection(hdl);
     sendJson(hdl, protocol::serializeAuthRequiredJson());
     std::cout << "Client connected — AUTH required (" << registry_.size()
@@ -83,6 +83,10 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
                       << " disconnected after game over (match "
                       << client.matchId << ")\n";
         }
+    } else if (client.state == ClientState::Viewer && client.matchId >= 0) {
+        roomManager_.removeSpectator(client.matchId, hdl);
+        std::cout << "Viewer " << client.username
+                  << " left match " << client.matchId << '\n';
     }
 
     registry_.removeConnection(hdl);
@@ -120,9 +124,8 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         }
 
         // Always Authenticated after AUTH so CREATE_ROOM / JOIN_ROOM / PLAY can
-        // return real room/matchmaking errors (room_full, room_code_taken, …).
-        // Auto-Viewer when seatedCount>=2 hid those behind viewer_cannot_play.
-        // Explicit spectator/Viewer join remains TODO.
+        // return real room/matchmaking errors. Spectators join later via
+        // JOIN_ROOM on a live code (Viewer + MatchRoom spectator list).
         registry_.setAuthenticated(hdl, auth.username, auth.rating);
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
@@ -147,7 +150,6 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
     }
 
     if (client->state == ClientState::Viewer) {
-        // TODO: full viewer support (spectator broadcast)
         if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
             line.rfind("JOIN_ROOM", 0) == 0) {
             sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));

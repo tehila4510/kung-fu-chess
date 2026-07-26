@@ -22,6 +22,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <vector>
 
 using ConnectionHdl = websocketpp::connection_hdl;
 
@@ -61,6 +62,8 @@ private:
     std::optional<TimePoint> whiteDeadline_;
     std::optional<TimePoint> blackDeadline_;
     int lastAnnouncedSeconds_ = -1;
+    // Read-only watchers — never used by soft-disconnect / rebind / resign.
+    std::vector<ConnectionHdl> spectators_;
 
 public:
     MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
@@ -84,6 +87,11 @@ public:
     bool isBlackConnected() const;
     const std::string& whiteUser() const;
     const std::string& blackUser() const;
+
+    void addSpectator(ConnectionHdl hdl);
+    bool removeSpectator(ConnectionHdl hdl);
+    void clearSpectators();
+    const std::vector<ConnectionHdl>& spectators() const;
 
     bool hasSeatAwaitingReconnect() const;
     MarkDisconnectResult markDisconnected(ConnectionHdl hdl, TimePoint now);

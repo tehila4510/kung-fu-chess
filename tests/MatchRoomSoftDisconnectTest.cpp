@@ -69,6 +69,30 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
               MarkDisconnectResult::DoubleDisconnect);
     }
 
+    SUBCASE("spectator handle is NotASeat and never starts reconnect") {
+        std::shared_ptr<void> aliveS;
+        ConnectionHdl spectator = makeHdl(aliveS);
+        room.addSpectator(spectator);
+        CHECK(room.markDisconnected(spectator, now) ==
+              MarkDisconnectResult::NotASeat);
+        CHECK_FALSE(room.hasSeatAwaitingReconnect());
+        CHECK(room.isWhiteConnected());
+        CHECK(room.isBlackConnected());
+        CHECK(room.removeSpectator(spectator));
+        CHECK(room.spectators().empty());
+    }
+
+    SUBCASE("addSpectator is idempotent for the same handle") {
+        std::shared_ptr<void> aliveS;
+        ConnectionHdl spectator = makeHdl(aliveS);
+        room.addSpectator(spectator);
+        room.addSpectator(spectator);
+        CHECK(room.spectators().size() == 1);
+        CHECK(room.removeSpectator(spectator));
+        CHECK_FALSE(room.removeSpectator(spectator));
+        CHECK(room.spectators().empty());
+    }
+
     SUBCASE("force endGame publishes once and sets gameOver") {
         users.loginOrRegister("alice", "x");
         users.loginOrRegister("bob", "x");
