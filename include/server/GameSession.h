@@ -42,6 +42,7 @@ public:
     GameEngine& engine();
 
     void startNewGame();
+    void endGame(char winnerColor, const std::string& reason);
     SessionResult handleCommand(char playerColor, const std::string& line);
     SessionResult tick(int ms);
     std::vector<GameEvent> drainEvents();

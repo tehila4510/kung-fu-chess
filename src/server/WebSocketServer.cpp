@@ -64,10 +64,21 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
     matchCoordinator_.removeFromQueue(client.playerId);
 
     if (client.state == ClientState::Seated && client.matchId >= 0) {
-        // TODO: implement 20s auto-resign with countdown per spec
-        sendAll(roomManager_.tearDownMatch(client.matchId, hdl));
-        std::cout << "Player " << client.username << " disconnected from match "
-                  << client.matchId << '\n';
+        const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
+            client.matchId, hdl, std::chrono::steady_clock::now());
+        sendAll(soft.messages);
+        if (soft.kind == SoftDisconnectOutcome::Kind::SoftMarked) {
+            std::cout << "Player " << client.username
+                      << " soft-disconnected from match " << client.matchId
+                      << " (20s reconnect window)\n";
+        } else if (soft.kind == SoftDisconnectOutcome::Kind::DoubleDisconnect) {
+            std::cout << "Match " << client.matchId
+                      << " torn down (both players disconnected)\n";
+        } else if (soft.kind == SoftDisconnectOutcome::Kind::AlreadyOver) {
+            std::cout << "Player " << client.username
+                      << " disconnected after game over (match "
+                      << client.matchId << ")\n";
+        }
     }
 
     registry_.removeConnection(hdl);
@@ -89,6 +100,16 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
             sendJson(hdl, protocol::serializeErrorJson("already_authenticated"));
             return;
         }
+
+        const RebindOutcome rebind =
+            roomManager_.tryRebind(auth.username, hdl, auth.rating);
+        if (rebind.ok) {
+            sendAll(rebind.messages);
+            std::cout << "Player " << auth.username << " rebound to match "
+                      << rebind.matchId << " as " << rebind.color << '\n';
+            return;
+        }
+
         if (registry_.usernameAlreadyConnected(auth.username)) {
             sendJson(hdl, protocol::serializeErrorJson("already_logged_in"));
             return;

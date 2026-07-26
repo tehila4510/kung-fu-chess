@@ -91,6 +91,20 @@ void GameSession::startNewGame() {
     publish(started);
 }
 
+void GameSession::endGame(char winnerColor, const std::string& reason) {
+    if (engine_.isGameOver()) {
+        return;
+    }
+    engine_.forceGameOver();
+    GameEvent ended;
+    ended.type = GameEventType::GameEnded;
+    ended.color = winnerColor;
+    ended.reason = reason;
+    ended.whiteScore = whiteScore_;
+    ended.blackScore = blackScore_;
+    publish(ended);
+}
+
 void GameSession::publishArrivals(const GameSnapshot& before,
                                   const GameSnapshot& after) {
     const int rows = static_cast<int>(before.cells.size());

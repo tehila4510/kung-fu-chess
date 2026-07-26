@@ -25,6 +25,10 @@ std::string serializeAuthOkJson(const std::string& username, int rating,
 
 std::string serializeSearchingJson();
 
+std::string serializeOpponentDisconnectedJson(int secondsRemaining);
+
+std::string serializeOpponentReconnectedJson();
+
 }  // namespace protocol
 
 #endif

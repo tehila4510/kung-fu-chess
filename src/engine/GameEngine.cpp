@@ -106,6 +106,10 @@ bool GameEngine::isGameOver() const {
     return gameState.isGameOver();
 }
 
+void GameEngine::forceGameOver() {
+    gameState.setGameOver(true);
+}
+
 long long GameEngine::elapsedMs() const {
     return arbiter.elapsedMs();
 }

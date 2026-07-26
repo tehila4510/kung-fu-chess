@@ -1,5 +1,13 @@
 #include "server/MatchRoom.h"
 
+namespace {
+
+bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
+    return !a.owner_before(b) && !b.owner_before(a);
+}
+
+}  // namespace
+
 MatchRoom::MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
                      SoundSubscriber* sound)
     : matchId_(matchId), rating_(users), moveLog_(moveLog), sound_(sound) {
@@ -38,8 +46,13 @@ void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
                             ConnectionHdl black, const std::string& blackUser) {
     white_ = white;
     black_ = black;
-    hasWhite_ = true;
-    hasBlack_ = true;
+    whiteUser_ = whiteUser;
+    blackUser_ = blackUser;
+    whiteConnected_ = true;
+    blackConnected_ = true;
+    whiteDeadline_.reset();
+    blackDeadline_.reset();
+    lastAnnouncedSeconds_ = -1;
     rating_.setSeat('W', whiteUser);
     rating_.setSeat('B', blackUser);
 }
@@ -53,9 +66,178 @@ ConnectionHdl MatchRoom::blackHdl() const {
 }
 
 bool MatchRoom::hasWhite() const {
-    return hasWhite_;
+    return !whiteUser_.empty();
 }
 
 bool MatchRoom::hasBlack() const {
-    return hasBlack_;
+    return !blackUser_.empty();
+}
+
+bool MatchRoom::isWhiteConnected() const {
+    return whiteConnected_;
+}
+
+bool MatchRoom::isBlackConnected() const {
+    return blackConnected_;
+}
+
+const std::string& MatchRoom::whiteUser() const {
+    return whiteUser_;
+}
+
+const std::string& MatchRoom::blackUser() const {
+    return blackUser_;
+}
+
+bool MatchRoom::hasSeatAwaitingReconnect() const {
+    return whiteDeadline_.has_value() || blackDeadline_.has_value();
+}
+
+MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
+                                                 TimePoint now) {
+    const TimePoint deadline =
+        now + std::chrono::milliseconds(kReconnectTimeoutMs);
+
+    if (whiteConnected_ && sameConnection(white_, hdl)) {
+        whiteConnected_ = false;
+        white_ = ConnectionHdl{};
+        whiteDeadline_ = deadline;
+        lastAnnouncedSeconds_ = -1;
+        if (blackDeadline_.has_value()) {
+            return MarkDisconnectResult::DoubleDisconnect;
+        }
+        return MarkDisconnectResult::SoftMarked;
+    }
+
+    if (blackConnected_ && sameConnection(black_, hdl)) {
+        blackConnected_ = false;
+        black_ = ConnectionHdl{};
+        blackDeadline_ = deadline;
+        lastAnnouncedSeconds_ = -1;
+        if (whiteDeadline_.has_value()) {
+            return MarkDisconnectResult::DoubleDisconnect;
+        }
+        return MarkDisconnectResult::SoftMarked;
+    }
+
+    return MarkDisconnectResult::NotASeat;
+}
+
+SeatRebindInfo MatchRoom::tryRebindSeat(const std::string& username,
+                                        ConnectionHdl newHdl, TimePoint now) {
+    SeatRebindInfo info;
+    if (username.empty()) {
+        return info;
+    }
+
+    if (whiteDeadline_.has_value() && whiteUser_ == username) {
+        if (now >= *whiteDeadline_) {
+            return info;
+        }
+        white_ = newHdl;
+        whiteConnected_ = true;
+        whiteDeadline_.reset();
+        lastAnnouncedSeconds_ = -1;
+        info.ok = true;
+        info.color = 'W';
+        if (blackConnected_) {
+            info.hasOpponent = true;
+            info.opponentHdl = black_;
+        }
+        return info;
+    }
+
+    if (blackDeadline_.has_value() && blackUser_ == username) {
+        if (now >= *blackDeadline_) {
+            return info;
+        }
+        black_ = newHdl;
+        blackConnected_ = true;
+        blackDeadline_.reset();
+        lastAnnouncedSeconds_ = -1;
+        info.ok = true;
+        info.color = 'B';
+        if (whiteConnected_) {
+            info.hasOpponent = true;
+            info.opponentHdl = white_;
+        }
+        return info;
+    }
+
+    return info;
+}
+
+char MatchRoom::remainingConnectedColor() const {
+    if (whiteConnected_ && !blackConnected_) {
+        return 'W';
+    }
+    if (blackConnected_ && !whiteConnected_) {
+        return 'B';
+    }
+    return '?';
+}
+
+ConnectionHdl MatchRoom::remainingConnectedHdl() const {
+    if (whiteConnected_ && !blackConnected_) {
+        return white_;
+    }
+    if (blackConnected_ && !whiteConnected_) {
+        return black_;
+    }
+    return ConnectionHdl{};
+}
+
+bool MatchRoom::hasRemainingConnected() const {
+    return remainingConnectedColor() != '?';
+}
+
+std::optional<int> MatchRoom::flooredSecondsRemaining(TimePoint now) const {
+    std::optional<TimePoint> deadline;
+    if (whiteDeadline_.has_value()) {
+        deadline = whiteDeadline_;
+    }
+    if (blackDeadline_.has_value()) {
+        if (!deadline.has_value() || *blackDeadline_ < *deadline) {
+            deadline = blackDeadline_;
+        }
+    }
+    if (!deadline.has_value()) {
+        return std::nullopt;
+    }
+    if (now >= *deadline) {
+        return 0;
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        *deadline - now)
+                        .count();
+    return static_cast<int>(ms / 1000);
+}
+
+bool MatchRoom::reconnectDeadlineExpired(TimePoint now) const {
+    if (whiteDeadline_.has_value() && now >= *whiteDeadline_) {
+        return true;
+    }
+    if (blackDeadline_.has_value() && now >= *blackDeadline_) {
+        return true;
+    }
+    return false;
+}
+
+bool MatchRoom::takeCountdownAnnouncement(TimePoint now, int& outSeconds) {
+    const std::optional<int> remaining = flooredSecondsRemaining(now);
+    if (!remaining.has_value()) {
+        return false;
+    }
+    if (*remaining == lastAnnouncedSeconds_) {
+        return false;
+    }
+    lastAnnouncedSeconds_ = *remaining;
+    outSeconds = *remaining;
+    return true;
+}
+
+void MatchRoom::clearDisconnectDeadlines() {
+    whiteDeadline_.reset();
+    blackDeadline_.reset();
+    lastAnnouncedSeconds_ = -1;
 }

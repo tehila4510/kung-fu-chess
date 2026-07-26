@@ -20,6 +20,8 @@ enum class RemoteMessageKind {
     Welcome,
     State,
     Disconnected,
+    OpponentDisconnected,
+    OpponentReconnected,
     Unknown
 };
 
@@ -44,12 +46,17 @@ struct RemoteStatePayload {
     std::vector<GameEvent> events;
 };
 
+struct OpponentDisconnectedPayload {
+    int secondsRemaining = 0;
+};
+
 struct RemoteMessage {
     RemoteMessageKind kind = RemoteMessageKind::Unknown;
     std::string reason;
     AuthOkPayload authOk;
     WelcomePayload welcome;
     RemoteStatePayload state;
+    OpponentDisconnectedPayload opponentDisconnected;
 };
 
 // Parse one inbound JSON text frame. Never throws for malformed JSON — returns Unknown.

@@ -19,21 +19,48 @@
 
 #include <websocketpp/common/connection_hdl.hpp>
 
+#include <chrono>
+#include <optional>
 #include <string>
 
 using ConnectionHdl = websocketpp::connection_hdl;
 
+enum class MarkDisconnectResult {
+    SoftMarked,
+    DoubleDisconnect,
+    NotASeat
+};
+
+struct SeatRebindInfo {
+    bool ok = false;
+    char color = '?';
+    ConnectionHdl opponentHdl;
+    bool hasOpponent = false;
+};
+
 // One live match: owns GameSession + per-match RatingSubscriber.
 class MatchRoom {
+public:
+    using TimePoint = std::chrono::steady_clock::time_point;
+
+    static constexpr int kReconnectTimeoutMs = 20000;
+
+private:
     int matchId_ = 0;
     GameSession session_;
     RatingSubscriber rating_;
     MoveLogSubscriber* moveLog_ = nullptr;
     SoundSubscriber* sound_ = nullptr;
+
     ConnectionHdl white_;
     ConnectionHdl black_;
-    bool hasWhite_ = false;
-    bool hasBlack_ = false;
+    std::string whiteUser_;
+    std::string blackUser_;
+    bool whiteConnected_ = false;
+    bool blackConnected_ = false;
+    std::optional<TimePoint> whiteDeadline_;
+    std::optional<TimePoint> blackDeadline_;
+    int lastAnnouncedSeconds_ = -1;
 
 public:
     MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
@@ -53,6 +80,26 @@ public:
     ConnectionHdl blackHdl() const;
     bool hasWhite() const;
     bool hasBlack() const;
+    bool isWhiteConnected() const;
+    bool isBlackConnected() const;
+    const std::string& whiteUser() const;
+    const std::string& blackUser() const;
+
+    bool hasSeatAwaitingReconnect() const;
+    MarkDisconnectResult markDisconnected(ConnectionHdl hdl, TimePoint now);
+    SeatRebindInfo tryRebindSeat(const std::string& username, ConnectionHdl newHdl,
+                                 TimePoint now);
+
+    // Remaining connected seat during a single soft-disconnect; '?' / empty if none.
+    char remainingConnectedColor() const;
+    ConnectionHdl remainingConnectedHdl() const;
+    bool hasRemainingConnected() const;
+
+    // Floored whole seconds left on the active reconnect deadline; nullopt if none.
+    std::optional<int> flooredSecondsRemaining(TimePoint now) const;
+    bool reconnectDeadlineExpired(TimePoint now) const;
+    bool takeCountdownAnnouncement(TimePoint now, int& outSeconds);
+    void clearDisconnectDeadlines();
 };
 
 #endif

@@ -234,6 +234,19 @@ RemoteMessage deserializeRemoteMessage(const std::string& jsonText) {
             }
             return message;
         }
+        if (type == "opponent_disconnected") {
+            message.kind = RemoteMessageKind::OpponentDisconnected;
+            if (root.contains("secondsRemaining") &&
+                root["secondsRemaining"].is_number_integer()) {
+                message.opponentDisconnected.secondsRemaining =
+                    root["secondsRemaining"].get<int>();
+            }
+            return message;
+        }
+        if (type == "opponent_reconnected") {
+            message.kind = RemoteMessageKind::OpponentReconnected;
+            return message;
+        }
     } catch (...) {
         message.kind = RemoteMessageKind::Unknown;
     }

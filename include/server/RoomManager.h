@@ -7,6 +7,7 @@
 #include "server/ConnectionRegistry.h"
 #include "server/MatchRoom.h"
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -23,8 +24,23 @@ struct RoomCommandResult {
     std::string errorReason;
 };
 
+struct SoftDisconnectOutcome {
+    enum class Kind { SoftMarked, DoubleDisconnect, NotFound, AlreadyOver };
+    Kind kind = Kind::NotFound;
+    std::vector<OutboundMessage> messages;
+};
+
+struct RebindOutcome {
+    bool ok = false;
+    int matchId = -1;
+    char color = '?';
+    std::vector<OutboundMessage> messages;
+};
+
 // Owns live MatchRooms + shared move/sound subscribers. Never sends on the wire.
 class RoomManager {
+    using TimePoint = MatchRoom::TimePoint;
+
     ConnectionRegistry& registry_;
     UserService& users_;
     MoveLogSubscriber moveLog_;
@@ -34,6 +50,7 @@ class RoomManager {
 
     void appendBroadcast(const MatchRoom& room, const std::string& payload,
                          std::vector<OutboundMessage>& out) const;
+    void clearConnectedSeats(MatchRoom& room);
 
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,
@@ -44,6 +61,10 @@ public:
                                              ConnectionHdl black);
     std::vector<OutboundMessage> tearDownMatch(int matchId,
                                                ConnectionHdl exceptHdl);
+    SoftDisconnectOutcome markSeatDisconnected(int matchId, ConnectionHdl hdl,
+                                               TimePoint now);
+    RebindOutcome tryRebind(const std::string& username, ConnectionHdl hdl,
+                            int rating);
     RoomCommandResult handleSeatedCommand(ConnectionHdl hdl,
                                           const std::string& line);
     std::vector<OutboundMessage> tickAll(int ms);

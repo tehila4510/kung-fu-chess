@@ -46,6 +46,7 @@ CMakeLists.txt   optional CMake build
 > per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
 > Graphics online path: `graphics_main` defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap` before any OpenCV window, then `RemoteStateSource` + Play button + `RemoteBoardInput` for seated moves (`WMe2e4`). Pass `--offline` for local `GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` reads frame state only through `IFrameStateSource` (no online/offline branching).
+> Seated disconnect: server keeps the seat for 20s; opponent sees countdown and the match freezes (`awaiting_reconnect`). Same-username re-AUTH rebinds the seat; timeout auto-resigns via `GameEnded(disconnect_timeout)` (ELO). Graphics auto-reconnects with retained credentials (`Reconnecting` phase); Play is only for fresh matchmaking.
 
 ## Build & verify
 

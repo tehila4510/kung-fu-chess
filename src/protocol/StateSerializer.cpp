@@ -120,4 +120,19 @@ std::string serializeSearchingJson() {
     return root.dump();
 }
 
+std::string serializeOpponentDisconnectedJson(int secondsRemaining) {
+    nlohmann::json root = {
+        { "type", "opponent_disconnected" },
+        { "secondsRemaining", secondsRemaining }
+    };
+    return root.dump();
+}
+
+std::string serializeOpponentReconnectedJson() {
+    nlohmann::json root = {
+        { "type", "opponent_reconnected" }
+    };
+    return root.dump();
+}
+
 }  // namespace protocol

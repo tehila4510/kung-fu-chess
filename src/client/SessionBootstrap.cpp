@@ -94,6 +94,12 @@ BootstrapResult SessionBootstrap::run(WebSocketClient& client,
             if (msg.kind == protocol::RemoteMessageKind::AuthOk) {
                 result.ok = true;
                 result.username = msg.authOk.username;
+                result.password = line.substr(5);  // after "AUTH "
+                // Prefer server username; keep password token after first space.
+                const std::size_t sp = result.password.find(' ');
+                if (sp != std::string::npos) {
+                    result.password = result.password.substr(sp + 1);
+                }
                 result.rating = msg.authOk.rating;
                 result.role = msg.authOk.role;
                 out << "Authenticated as " << result.username << " (rating "

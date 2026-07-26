@@ -12,6 +12,7 @@ namespace client {
 struct BootstrapResult {
     bool ok = false;
     std::string username;
+    std::string password;  // retained in memory for lightweight seat-resume re-AUTH
     int rating = 0;
     std::string role;
     std::string error;

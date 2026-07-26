@@ -8,15 +8,22 @@
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 
+#include <atomic>
+#include <cstdint>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace client {
+
+class WebSocketClient;
 
 enum class MatchPhase {
     Lobby,
     Searching,
     Seated,
+    OpponentDisconnected,
+    Reconnecting,
     Disconnected
 };
 
@@ -24,8 +31,11 @@ enum class MatchPhase {
 class RemoteStateSource : public graphics::IFrameStateSource {
 public:
     explicit RemoteStateSource(InboundMessageQueue& inbound);
+    ~RemoteStateSource() override;
 
     void setIdentity(const std::string& username, int rating);
+    void configureReconnect(WebSocketClient& client, std::string host,
+                            std::uint16_t port, std::string password);
     // When set, deserialized state events are published for history/sound HUD.
     void setEventBus(EventBus* bus);
 
@@ -48,19 +58,31 @@ private:
     void applyMessage(const std::string& raw);
     void enterLobbyStatus();
     void clearBoardCache();
+    void beginAutoReconnect();
+    void reconnectWorker();
+    void applyOpponentDisconnected(int secondsRemaining);
+    void applyOpponentReconnected();
 
     InboundMessageQueue& inbound_;
+    WebSocketClient* client_ = nullptr;
     EventBus* bus_ = nullptr;
+    std::string host_;
+    std::uint16_t port_ = 0;
     std::string username_;
+    std::string password_;
     int rating_ = 0;
     MatchPhase phase_ = MatchPhase::Lobby;
     char assignedColor_ = '?';
     std::string statusLine_;
     std::string bannerText_;
+    int opponentSecondsRemaining_ = 0;
 
     GameSnapshot snapshot_;
     std::vector<MotionView> motions_;
     std::vector<RestView> rests_;
+
+    std::thread reconnectThread_;
+    std::atomic<bool> reconnectRunning_{false};
 };
 
 }  // namespace client

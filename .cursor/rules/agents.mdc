@@ -81,6 +81,10 @@ include/
 > and White/Black side panels list moves (piece, from-to, game-clock time) and capture
 > `SCORE` (material: P1 N/B3 R5 Q9) via `MoveHistorySubscriber`.
 > `GameEvent::timeMs` is stamped from `GameEngine::elapsedMs()` in the graphics app only.
+> Seated disconnect: 20s soft-disconnect on `MatchRoom` (`AwaitingReconnect`); opponent countdown via
+> `opponent_disconnected` / `opponent_reconnected`; moves rejected with `awaiting_reconnect` until rebind
+> or timeout. Timeout → `GameSession::endGame` → `GameEnded(disconnect_timeout)` for ELO. Graphics
+> auto-reconnects with retained shell AUTH credentials (`RemoteStateSource` `Reconnecting` phase).
 
 ## Architecture
 

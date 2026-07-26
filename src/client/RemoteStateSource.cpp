@@ -1,6 +1,11 @@
 #include "client/RemoteStateSource.h"
 
+#include "client/WebSocketClient.h"
 #include "protocol/StateDeserializer.h"
+
+#include <iostream>
+#include <stdexcept>
+#include <utility>
 
 namespace client {
 
@@ -10,10 +15,25 @@ RemoteStateSource::RemoteStateSource(InboundMessageQueue& inbound)
     enterLobbyStatus();
 }
 
+RemoteStateSource::~RemoteStateSource() {
+    if (reconnectThread_.joinable()) {
+        reconnectThread_.join();
+    }
+}
+
 void RemoteStateSource::setIdentity(const std::string& username, int rating) {
     username_ = username;
     rating_ = rating;
     enterLobbyStatus();
+}
+
+void RemoteStateSource::configureReconnect(WebSocketClient& client,
+                                           std::string host, std::uint16_t port,
+                                           std::string password) {
+    client_ = &client;
+    host_ = std::move(host);
+    port_ = port;
+    password_ = std::move(password);
 }
 
 void RemoteStateSource::setEventBus(EventBus* bus) {
@@ -90,9 +110,59 @@ void RemoteStateSource::enterLobbyStatus() {
     phase_ = MatchPhase::Lobby;
     assignedColor_ = '?';
     bannerText_.clear();
+    opponentSecondsRemaining_ = 0;
     clearBoardCache();
     statusLine_ = "Connected as " + username_ + ", rating " +
                   std::to_string(rating_) + ". Click Play.";
+}
+
+void RemoteStateSource::applyOpponentDisconnected(int secondsRemaining) {
+    phase_ = MatchPhase::OpponentDisconnected;
+    opponentSecondsRemaining_ = secondsRemaining;
+    bannerText_ = "Opponent disconnected — resign in " +
+                  std::to_string(secondsRemaining) + "s";
+    statusLine_ = bannerText_;
+}
+
+void RemoteStateSource::applyOpponentReconnected() {
+    phase_ = MatchPhase::Seated;
+    opponentSecondsRemaining_ = 0;
+    bannerText_.clear();
+    statusLine_ = "Playing as " + std::string(1, assignedColor_);
+}
+
+void RemoteStateSource::beginAutoReconnect() {
+    if (client_ == nullptr || username_.empty() || password_.empty()) {
+        phase_ = MatchPhase::Disconnected;
+        bannerText_ = "Disconnected from server";
+        statusLine_ = "Disconnected. Restart the client to reconnect.";
+        return;
+    }
+    if (reconnectRunning_.exchange(true)) {
+        return;
+    }
+
+    phase_ = MatchPhase::Reconnecting;
+    bannerText_ = "Reconnecting...";
+    statusLine_ = "Reconnecting...";
+
+    if (reconnectThread_.joinable()) {
+        reconnectThread_.join();
+    }
+    reconnectThread_ = std::thread([this] { reconnectWorker(); });
+}
+
+void RemoteStateSource::reconnectWorker() {
+    try {
+        client_->connect(host_, port_);
+        // Server accepts AUTH while PendingAuth; do not drain the inbound queue
+        // here (the render thread owns applyMessage via advance).
+        client_->send("AUTH " + username_ + " " + password_);
+    } catch (const std::exception& ex) {
+        std::cerr << "Seat resume reconnect failed: " << ex.what() << '\n';
+        inbound_.push(R"({"type":"disconnected","reason":"reconnect_failed"})");
+    }
+    reconnectRunning_ = false;
 }
 
 void RemoteStateSource::applyMessage(const std::string& raw) {
@@ -109,12 +179,18 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             assignedColor_ = message.welcome.color;
             phase_ = MatchPhase::Seated;
             bannerText_.clear();
+            opponentSecondsRemaining_ = 0;
             statusLine_ = "Seated as " + std::string(1, assignedColor_) +
                           ". Waiting for board...";
             break;
-        case protocol::RemoteMessageKind::State:
-            phase_ = MatchPhase::Seated;
-            bannerText_.clear();
+        case protocol::RemoteMessageKind::State: {
+            const bool keepOpponentBanner =
+                phase_ == MatchPhase::OpponentDisconnected &&
+                !message.state.gameOver;
+            if (!keepOpponentBanner) {
+                phase_ = MatchPhase::Seated;
+                bannerText_.clear();
+            }
             snapshot_ = message.state.snapshot;
             motions_ = message.state.motions;
             rests_ = message.state.rests;
@@ -123,11 +199,21 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                                                 ? "unknown"
                                                 : message.state.reason;
                 statusLine_ = "Move rejected: " + reason;
+            } else if (keepOpponentBanner) {
+                statusLine_ = bannerText_;
             } else {
                 statusLine_ = "Playing as " + std::string(1, assignedColor_);
                 if (snapshot_.gameOver) {
                     statusLine_ += " — GAME OVER";
                 }
+            }
+            if (snapshot_.gameOver &&
+                message.state.reason == "disconnect_timeout") {
+                phase_ = MatchPhase::Disconnected;
+                assignedColor_ = '?';
+                bannerText_ = "GAME OVER";
+                statusLine_ =
+                    "Opponent resigned (disconnect timeout). Click Play for a new match.";
             }
             if (bus_ != nullptr) {
                 for (const GameEvent& event : message.state.events) {
@@ -135,22 +221,58 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 }
             }
             break;
+        }
+        case protocol::RemoteMessageKind::OpponentDisconnected:
+            applyOpponentDisconnected(
+                message.opponentDisconnected.secondsRemaining);
+            break;
+        case protocol::RemoteMessageKind::OpponentReconnected:
+            applyOpponentReconnected();
+            break;
         case protocol::RemoteMessageKind::Error:
             if (message.reason == "match_not_found") {
                 phase_ = MatchPhase::Lobby;
                 clearBoardCache();
                 bannerText_.clear();
                 statusLine_ = "No match found. Click Play to try again.";
+            } else if (message.reason == "awaiting_reconnect") {
+                statusLine_ = "Match frozen — waiting for opponent to reconnect.";
             } else {
                 statusLine_ = "Error: " + message.reason;
             }
             break;
         case protocol::RemoteMessageKind::Disconnected:
-            phase_ = MatchPhase::Disconnected;
-            clearBoardCache();
-            assignedColor_ = '?';
-            bannerText_ = "Disconnected from server";
-            statusLine_ = "Disconnected. Click Play when reconnected, or restart.";
+            if (phase_ == MatchPhase::Seated ||
+                phase_ == MatchPhase::OpponentDisconnected ||
+                phase_ == MatchPhase::Reconnecting) {
+                if (message.reason == "reconnect_failed") {
+                    phase_ = MatchPhase::Disconnected;
+                    clearBoardCache();
+                    assignedColor_ = '?';
+                    bannerText_ = "Reconnect failed";
+                    statusLine_ =
+                        "Could not resume seat. Click Play for a new match, or restart.";
+                } else {
+                    beginAutoReconnect();
+                }
+            } else {
+                phase_ = MatchPhase::Disconnected;
+                clearBoardCache();
+                assignedColor_ = '?';
+                bannerText_ = "Disconnected from server";
+                statusLine_ =
+                    "Disconnected. Click Play when reconnected, or restart.";
+            }
+            break;
+        case protocol::RemoteMessageKind::AuthOk:
+            // Reconnect path: identity refresh; seat restore follows welcome/state.
+            if (!message.authOk.username.empty()) {
+                username_ = message.authOk.username;
+            }
+            rating_ = message.authOk.rating;
+            if (phase_ == MatchPhase::Reconnecting) {
+                statusLine_ = "Reconnected — resuming seat...";
+            }
             break;
         default:
             break;

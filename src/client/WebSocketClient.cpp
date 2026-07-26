@@ -30,19 +30,11 @@ WebSocketClient::~WebSocketClient() {
     close();
 }
 
-void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
-    if (ioThread_.joinable()) {
-        throw std::runtime_error("WebSocketClient already connected.");
-    }
+void WebSocketClient::resetImpl() {
+    impl_ = std::make_unique<Impl>();
+}
 
-    connected_ = false;
-    disconnected_ = false;
-
-    impl_->client.clear_access_channels(websocketpp::log::alevel::all);
-    impl_->client.clear_error_channels(websocketpp::log::elevel::all);
-    impl_->client.init_asio();
-    impl_->client.start_perpetual();
-
+void WebSocketClient::installHandlers() {
     impl_->client.set_open_handler([this](ConnectionHdl hdl) {
         {
             std::lock_guard<std::mutex> lock(impl_->hdlMutex);
@@ -56,13 +48,17 @@ void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
     impl_->client.set_fail_handler([this](ConnectionHdl) {
         connected_ = false;
         disconnected_ = true;
-        inbound_.push(R"({"type":"disconnected","reason":"connect_failed"})");
+        if (!suppressDisconnectNotify_) {
+            inbound_.push(R"({"type":"disconnected","reason":"connect_failed"})");
+        }
     });
 
     impl_->client.set_close_handler([this](ConnectionHdl) {
         connected_ = false;
         disconnected_ = true;
-        inbound_.push(R"({"type":"disconnected","reason":"connection_closed"})");
+        if (!suppressDisconnectNotify_) {
+            inbound_.push(R"({"type":"disconnected","reason":"connection_closed"})");
+        }
     });
 
     impl_->client.set_message_handler(
@@ -71,6 +67,23 @@ void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
                 inbound_.push(msg->get_payload());
             }
         });
+}
+
+void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
+    if (ioThread_.joinable()) {
+        close();
+    }
+
+    connected_ = false;
+    disconnected_ = false;
+    suppressDisconnectNotify_ = false;
+    resetImpl();
+
+    impl_->client.clear_access_channels(websocketpp::log::alevel::all);
+    impl_->client.clear_error_channels(websocketpp::log::elevel::all);
+    impl_->client.init_asio();
+    impl_->client.start_perpetual();
+    installHandlers();
 
     const std::string uri = "ws://" + host + ":" + std::to_string(port);
     websocketpp::lib::error_code ec;
@@ -88,11 +101,12 @@ void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
             std::cerr << "WebSocket I/O thread error: " << ex.what() << '\n';
             connected_ = false;
             disconnected_ = true;
-            inbound_.push(R"({"type":"disconnected","reason":"io_error"})");
+            if (!suppressDisconnectNotify_) {
+                inbound_.push(R"({"type":"disconnected","reason":"io_error"})");
+            }
         }
     });
 
-    // Block until open, fail, or timeout (bootstrap only).
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!connected_ && !disconnected_) {
@@ -123,7 +137,6 @@ void WebSocketClient::send(const std::string& line) {
         hdl = impl_->hdl;
     }
 
-    // Post onto the client's io_service so send runs on the I/O thread.
     asio::post(impl_->client.get_io_service(), [this, hdl, line] {
         websocketpp::lib::error_code ec;
         impl_->client.send(hdl, line, websocketpp::frame::opcode::text, ec);
@@ -150,20 +163,23 @@ bool WebSocketClient::wasDisconnected() const {
 }
 
 void WebSocketClient::close() {
+    suppressDisconnectNotify_ = true;
     connected_ = false;
     try {
-        impl_->client.stop_perpetual();
-        {
-            std::lock_guard<std::mutex> lock(impl_->hdlMutex);
-            if (impl_->hdlSet) {
-                websocketpp::lib::error_code ec;
-                impl_->client.close(impl_->hdl,
-                                    websocketpp::close::status::going_away,
-                                    "client closing", ec);
-                impl_->hdlSet = false;
+        if (impl_) {
+            impl_->client.stop_perpetual();
+            {
+                std::lock_guard<std::mutex> lock(impl_->hdlMutex);
+                if (impl_->hdlSet) {
+                    websocketpp::lib::error_code ec;
+                    impl_->client.close(impl_->hdl,
+                                        websocketpp::close::status::going_away,
+                                        "client closing", ec);
+                    impl_->hdlSet = false;
+                }
             }
+            impl_->client.stop();
         }
-        impl_->client.stop();
     } catch (...) {
         // Best-effort shutdown.
     }
@@ -171,6 +187,9 @@ void WebSocketClient::close() {
     if (ioThread_.joinable()) {
         ioThread_.join();
     }
+
+    resetImpl();
+    suppressDisconnectNotify_ = false;
 }
 
 }  // namespace client

@@ -3,6 +3,7 @@
 #include "protocol/StateSerializer.h"
 
 #include <iostream>
+#include <vector>
 
 namespace {
 
@@ -23,13 +24,22 @@ RoomManager::RoomManager(ConnectionRegistry& registry, UserService& users,
 void RoomManager::appendBroadcast(const MatchRoom& room,
                                   const std::string& payload,
                                   std::vector<OutboundMessage>& out) const {
-    if (room.hasWhite()) {
+    if (room.isWhiteConnected()) {
         out.push_back(OutboundMessage{room.whiteHdl(), payload});
     }
-    if (room.hasBlack()) {
+    if (room.isBlackConnected()) {
         out.push_back(OutboundMessage{room.blackHdl(), payload});
     }
     // TODO: full viewer support (Rooms feature)
+}
+
+void RoomManager::clearConnectedSeats(MatchRoom& room) {
+    if (room.isWhiteConnected()) {
+        registry_.clearSeat(room.whiteHdl());
+    }
+    if (room.isBlackConnected()) {
+        registry_.clearSeat(room.blackHdl());
+    }
 }
 
 std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
@@ -76,7 +86,10 @@ std::vector<OutboundMessage> RoomManager::tearDownMatch(
     }
     MatchRoom& room = *roomIt->second;
 
-    auto resetOpponent = [this, &exceptHdl, &out](ConnectionHdl other) {
+    auto resetOpponent = [this, &exceptHdl, &out](bool connected, ConnectionHdl other) {
+        if (!connected) {
+            return;
+        }
         if (sameConnection(other, exceptHdl)) {
             return;
         }
@@ -88,15 +101,89 @@ std::vector<OutboundMessage> RoomManager::tearDownMatch(
         registry_.clearSeat(other);
     };
 
-    // TODO: implement 20s auto-resign with countdown per spec
-    if (room.hasWhite()) {
-        resetOpponent(room.whiteHdl());
-    }
-    if (room.hasBlack()) {
-        resetOpponent(room.blackHdl());
-    }
+    resetOpponent(room.isWhiteConnected(), room.whiteHdl());
+    resetOpponent(room.isBlackConnected(), room.blackHdl());
     rooms_.erase(roomIt);
     return out;
+}
+
+SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
+                                                        ConnectionHdl hdl,
+                                                        TimePoint now) {
+    SoftDisconnectOutcome outcome;
+    auto roomIt = rooms_.find(matchId);
+    if (roomIt == rooms_.end()) {
+        return outcome;
+    }
+    MatchRoom& room = *roomIt->second;
+
+    if (room.session().engine().isGameOver()) {
+        outcome.kind = SoftDisconnectOutcome::Kind::AlreadyOver;
+        clearConnectedSeats(room);
+        rooms_.erase(roomIt);
+        return outcome;
+    }
+
+    const MarkDisconnectResult marked = room.markDisconnected(hdl, now);
+    if (marked == MarkDisconnectResult::NotASeat) {
+        return outcome;
+    }
+    if (marked == MarkDisconnectResult::DoubleDisconnect) {
+        outcome.kind = SoftDisconnectOutcome::Kind::DoubleDisconnect;
+        rooms_.erase(roomIt);
+        return outcome;
+    }
+
+    outcome.kind = SoftDisconnectOutcome::Kind::SoftMarked;
+    int seconds = 0;
+    if (room.takeCountdownAnnouncement(now, seconds) &&
+        room.hasRemainingConnected()) {
+        outcome.messages.push_back(OutboundMessage{
+            room.remainingConnectedHdl(),
+            protocol::serializeOpponentDisconnectedJson(seconds)});
+    }
+    return outcome;
+}
+
+RebindOutcome RoomManager::tryRebind(const std::string& username,
+                                     ConnectionHdl hdl, int rating) {
+    RebindOutcome outcome;
+    if (username.empty()) {
+        return outcome;
+    }
+
+    const TimePoint now = std::chrono::steady_clock::now();
+    for (auto& entry : rooms_) {
+        MatchRoom& room = *entry.second;
+        if (!room.hasSeatAwaitingReconnect()) {
+            continue;
+        }
+        const SeatRebindInfo seat = room.tryRebindSeat(username, hdl, now);
+        if (!seat.ok) {
+            continue;
+        }
+
+        registry_.setAuthenticated(hdl, username, rating);
+        registry_.setSeated(hdl, room.matchId(), seat.color);
+
+        const auto events = room.session().drainEvents();
+        outcome.ok = true;
+        outcome.matchId = room.matchId();
+        outcome.color = seat.color;
+        outcome.messages.push_back(OutboundMessage{
+            hdl, protocol::serializeAuthOkJson(username, rating, "player")});
+        outcome.messages.push_back(
+            OutboundMessage{hdl, protocol::serializeWelcomeJson(seat.color)});
+        outcome.messages.push_back(OutboundMessage{
+            hdl, protocol::serializeGameStateJson(room.session().engine(), events,
+                                                  "ok", "rebind")});
+        if (seat.hasOpponent) {
+            outcome.messages.push_back(OutboundMessage{
+                seat.opponentHdl, protocol::serializeOpponentReconnectedJson()});
+        }
+        return outcome;
+    }
+    return outcome;
 }
 
 RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
@@ -116,6 +203,11 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
     }
 
     MatchRoom& room = *roomIt->second;
+    if (room.hasSeatAwaitingReconnect()) {
+        result.errorReason = "awaiting_reconnect";
+        return result;
+    }
+
     const SessionResult sessionResult =
         room.session().handleCommand(client->color, line);
     const std::string status = sessionResult.accepted ? "ok" : "rejected";
@@ -129,14 +221,47 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
 
 std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
     std::vector<OutboundMessage> out;
+    const TimePoint now = std::chrono::steady_clock::now();
+    std::vector<int> roomsToErase;
+
     for (auto& entry : rooms_) {
         MatchRoom& room = *entry.second;
+        const int matchId = entry.first;
+
+        if (room.hasSeatAwaitingReconnect()) {
+            if (room.reconnectDeadlineExpired(now)) {
+                if (room.hasRemainingConnected()) {
+                    const char winner = room.remainingConnectedColor();
+                    room.session().endGame(winner, "disconnect_timeout");
+                    const auto events = room.session().drainEvents();
+                    appendBroadcast(room,
+                                    protocol::serializeGameStateJson(
+                                        room.session().engine(), events, "ok",
+                                        "disconnect_timeout"),
+                                    out);
+                    clearConnectedSeats(room);
+                }
+                roomsToErase.push_back(matchId);
+                continue;
+            }
+
+            int seconds = 0;
+            if (room.takeCountdownAnnouncement(now, seconds) &&
+                room.hasRemainingConnected()) {
+                out.push_back(OutboundMessage{
+                    room.remainingConnectedHdl(),
+                    protocol::serializeOpponentDisconnectedJson(seconds)});
+            }
+        }
+
         GameSession& session = room.session();
+        const bool wasOver = session.engine().isGameOver();
         const bool hadMotion = !session.engine().activeMotions().empty();
         const bool hadRest = !session.engine().activeRests().empty();
         const SessionResult sessionResult = session.tick(ms);
         const bool hasMotion = !session.engine().activeMotions().empty();
         const bool hasRest = !session.engine().activeRests().empty();
+        const bool nowOver = session.engine().isGameOver();
 
         if (!sessionResult.events.empty() || hadMotion || hadRest || hasMotion ||
             hasRest) {
@@ -146,6 +271,18 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
                                 "tick"),
                             out);
         }
+
+        // King-capture (or other game-over) during soft-disconnect: one GameEnded
+        // already published by session; cancel reconnect window and tear down.
+        if (!wasOver && nowOver && room.hasSeatAwaitingReconnect()) {
+            room.clearDisconnectDeadlines();
+            clearConnectedSeats(room);
+            roomsToErase.push_back(matchId);
+        }
+    }
+
+    for (const int matchId : roomsToErase) {
+        rooms_.erase(matchId);
     }
     return out;
 }

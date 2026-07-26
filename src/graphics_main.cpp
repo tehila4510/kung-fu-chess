@@ -100,6 +100,7 @@ int runOnline(const graphics::BoardLayout& layout, view::Img background,
 
     client::RemoteStateSource frameSource(client.inboundQueue());
     frameSource.setIdentity(auth.username, auth.rating);
+    frameSource.configureReconnect(client, opts.host, opts.port, auth.password);
     EventBus bus;
     frameSource.setEventBus(&bus);
     client::WsMatchmaker matchmaker(client, frameSource);

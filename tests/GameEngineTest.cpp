@@ -109,4 +109,14 @@ TEST_CASE("GameEngine orchestrates moves, timing and game over") {
         CHECK(engine.snapshot().cells[0][0] == "bP");
         CHECK(engine.snapshot().cells[0][1] == ".");
     }
+
+    SUBCASE("forceGameOver marks snapshot and rejects further moves") {
+        GameEngine engine = loadEngine({ "wR . . bK" });
+        CHECK_FALSE(engine.isGameOver());
+        engine.forceGameOver();
+        CHECK(engine.isGameOver());
+        CHECK(engine.snapshot().gameOver);
+        CHECK_FALSE(engine.requestMove({ 0, 0 }, { 0, 1 }).is_accepted);
+        CHECK(engine.requestMove({ 0, 0 }, { 0, 1 }).reason == "game_over");
+    }
 }
