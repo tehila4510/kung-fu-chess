@@ -4,6 +4,7 @@
 #include "client/RoomDialog.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
+#include "util/Logger.h"
 
 #include <algorithm>
 #include <chrono>
@@ -107,7 +108,7 @@ GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
                                          client::IMatchmaker& matchmaker,
                                          graphics::IBoardInput& boardInput,
                                          graphics::IFrameSideEffects& sideEffects,
-                                         EventBus* bus)
+                                         EventBus* bus, Logger* logger)
     : layout_(std::move(layout)),
       cell_w_(requirePositiveCellExtent(background.width(), layout_.cols, "column")),
       cell_h_(requirePositiveCellExtent(background.height(), layout_.rows, "row")),
@@ -125,11 +126,13 @@ GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
       boardInput_(boardInput),
       sideEffects_(sideEffects),
       bus_(bus),
+      logger_(logger),
       mapper_(cell_w_, cell_h_, layout_.cols, layout_.rows, kPanelWidth, 0),
       cache_(),
       visuals_(),
       renderer_(makeWindowBackground(std::move(background), kPanelWidth), kWindowName),
-      sound_(kSoundsDir, std::cout),
+      sound_(kSoundsDir,
+             logger != nullptr ? logger->tee("Sound") : std::cout),
       history_() {
     if (bus_ != nullptr) {
         bus_->subscribe(&sound_);
@@ -191,22 +194,37 @@ void GraphicsApplication::openRoomDialog() {
     }
     if (result.action == client::RoomDialogAction::Create) {
         matchmaker_.requestCreateRoom(result.code);
-        std::cout << "Create room requested.\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "UI", "Create room requested.");
+        } else {
+            std::cout << "Create room requested.\n";
+        }
         return;
     }
     if (result.action == client::RoomDialogAction::Join) {
         matchmaker_.requestJoinRoom(result.code);
-        std::cout << "Join room requested.\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "UI", "Join room requested.");
+        } else {
+            std::cout << "Join room requested.\n";
+        }
     }
 }
 
 int GraphicsApplication::run() {
-    std::cout << "Press ESC or Q (or close the window) to exit.\n";
+    auto uiLog = [this](const std::string& message) {
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "UI", message);
+        } else {
+            std::cout << message << '\n';
+        }
+    };
+    uiLog("Press ESC or Q (or close the window) to exit.");
     if (matchmaker_.isPlayVisible()) {
-        std::cout << "Click Play to matchmake, or Room to create/join a private room.\n";
+        uiLog("Click Play to matchmake, or Room to create/join a private room.");
     } else {
-        std::cout << "Click a piece to select it, then click a destination to move.\n";
-        std::cout << "Double-click a piece to jump in place.\n";
+        uiLog("Click a piece to select it, then click a destination to move.");
+        uiLog("Double-click a piece to jump in place.");
     }
 
     auto previous_time = std::chrono::steady_clock::now();
@@ -278,7 +296,11 @@ int GraphicsApplication::run() {
     }
 
     renderer_.close();
-    std::cout << "Board window closed.\n";
+    if (logger_ != nullptr) {
+        logger_->log(LogLevel::Info, "UI", "Board window closed.");
+    } else {
+        std::cout << "Board window closed.\n";
+    }
     return 0;
 }
 
@@ -290,7 +312,11 @@ void GraphicsApplication::handleMouseClick(
 
     if (hitPlayButton(click->x, click->y)) {
         matchmaker_.requestPlay();
-        std::cout << "Play requested.\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "UI", "Play requested.");
+        } else {
+            std::cout << "Play requested.\n";
+        }
         return;
     }
     if (hitRoomButton(click->x, click->y)) {
@@ -299,7 +325,11 @@ void GraphicsApplication::handleMouseClick(
     }
     if (hitLeaveButton(click->x, click->y)) {
         matchmaker_.requestLeaveRoom();
-        std::cout << "Leave room requested.\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "UI", "Leave room requested.");
+        } else {
+            std::cout << "Leave room requested.\n";
+        }
         return;
     }
 

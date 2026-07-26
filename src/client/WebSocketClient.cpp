@@ -1,5 +1,7 @@
 #include "client/WebSocketClient.h"
 
+#include "util/Logger.h"
+
 #include <asio.hpp>
 #include <websocketpp/client.hpp>
 #include <websocketpp/config/asio_no_tls_client.hpp>
@@ -28,6 +30,10 @@ WebSocketClient::WebSocketClient() : impl_(std::make_unique<Impl>()) {}
 
 WebSocketClient::~WebSocketClient() {
     close();
+}
+
+void WebSocketClient::setLogger(Logger* logger) {
+    logger_ = logger;
 }
 
 void WebSocketClient::resetImpl() {
@@ -98,7 +104,14 @@ void WebSocketClient::connect(const std::string& host, std::uint16_t port) {
         try {
             impl_->client.run();
         } catch (const std::exception& ex) {
-            std::cerr << "WebSocket I/O thread error: " << ex.what() << '\n';
+            if (logger_ != nullptr) {
+                logger_->log(LogLevel::Error, "WebSocket",
+                             std::string("WebSocket I/O thread error: ") +
+                                 ex.what(),
+                             std::cerr);
+            } else {
+                std::cerr << "WebSocket I/O thread error: " << ex.what() << '\n';
+            }
             connected_ = false;
             disconnected_ = true;
             if (!suppressDisconnectNotify_) {
@@ -141,7 +154,13 @@ void WebSocketClient::send(const std::string& line) {
         websocketpp::lib::error_code ec;
         impl_->client.send(hdl, line, websocketpp::frame::opcode::text, ec);
         if (ec) {
-            std::cerr << "WebSocket send failed: " << ec.message() << '\n';
+            if (logger_ != nullptr) {
+                logger_->log(LogLevel::Error, "WebSocket",
+                             "WebSocket send failed: " + ec.message(),
+                             std::cerr);
+            } else {
+                std::cerr << "WebSocket send failed: " << ec.message() << '\n';
+            }
         }
     });
 }

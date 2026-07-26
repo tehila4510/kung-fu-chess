@@ -5,14 +5,17 @@
 
 #include <chrono>
 #include <iostream>
+#include <sstream>
 
 WebSocketServer::WebSocketServer(const std::string& dbPath)
-    : usersRepo_(dbPath),
-      users_(usersRepo_),
+    : logger_("logs/server.log"),
+      usersRepo_(dbPath),
+      users_(usersRepo_, &logger_),
       auth_(users_),
       registry_(),
       matchCoordinator_(registry_),
-      roomManager_(registry_, users_, std::cout, "assets/sounds", std::cout) {
+      roomManager_(registry_, users_, logger_.tee("MoveLog"), "assets/sounds",
+                   logger_.tee("Sound"), &logger_) {
     server_.init_asio();
     server_.set_reuse_addr(true);
     server_.clear_access_channels(websocketpp::log::alevel::all);
@@ -35,7 +38,8 @@ void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
     websocketpp::lib::error_code ec;
     server_.send(hdl, payload, websocketpp::frame::opcode::text, ec);
     if (ec) {
-        std::cerr << "send failed: " << ec.message() << '\n';
+        logger_.log(LogLevel::Error, "Send", "send failed: " + ec.message(),
+                    std::cerr);
     }
 }
 
@@ -50,8 +54,10 @@ void WebSocketServer::onOpen(ConnectionHdl hdl) {
     // Live-code JOIN seats Viewer spectators. Do not reject with server_full.
     registry_.registerConnection(hdl);
     sendJson(hdl, protocol::serializeAuthRequiredJson());
-    std::cout << "Client connected — AUTH required (" << registry_.size()
-              << " connected)\n";
+    std::ostringstream oss;
+    oss << "Client connected — AUTH required (" << registry_.size()
+        << " connected)";
+    logger_.log(LogLevel::Info, "Connection", oss.str());
 }
 
 void WebSocketServer::onClose(ConnectionHdl hdl) {
@@ -65,28 +71,36 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
 
     if (client.state == ClientState::WaitingInRoom) {
         roomManager_.cancelWaitingRoom(hdl);
-        std::cout << "Player " << client.username
-                  << " disconnected while waiting in room — cancelled\n";
+        logger_.log(LogLevel::Info, "Room",
+                    "Player " + client.username +
+                        " disconnected while waiting in room — cancelled");
     } else if (client.state == ClientState::Seated && client.matchId >= 0) {
         const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
             client.matchId, hdl, std::chrono::steady_clock::now());
         sendAll(soft.messages);
         if (soft.kind == SoftDisconnectOutcome::Kind::SoftMarked) {
-            std::cout << "Player " << client.username
-                      << " soft-disconnected from match " << client.matchId
-                      << " (20s reconnect window)\n";
+            std::ostringstream oss;
+            oss << "Player " << client.username
+                << " soft-disconnected from match " << client.matchId
+                << " (20s reconnect window)";
+            logger_.log(LogLevel::Info, "Match", oss.str());
         } else if (soft.kind == SoftDisconnectOutcome::Kind::DoubleDisconnect) {
-            std::cout << "Match " << client.matchId
-                      << " torn down (both players disconnected)\n";
+            std::ostringstream oss;
+            oss << "Match " << client.matchId
+                << " torn down (both players disconnected)";
+            logger_.log(LogLevel::Info, "Match", oss.str());
         } else if (soft.kind == SoftDisconnectOutcome::Kind::AlreadyOver) {
-            std::cout << "Player " << client.username
-                      << " disconnected after game over (match "
-                      << client.matchId << ")\n";
+            std::ostringstream oss;
+            oss << "Player " << client.username
+                << " disconnected after game over (match " << client.matchId
+                << ")";
+            logger_.log(LogLevel::Info, "Match", oss.str());
         }
     } else if (client.state == ClientState::Viewer && client.matchId >= 0) {
         roomManager_.removeSpectator(client.matchId, hdl);
-        std::cout << "Viewer " << client.username
-                  << " left match " << client.matchId << '\n';
+        std::ostringstream oss;
+        oss << "Viewer " << client.username << " left match " << client.matchId;
+        logger_.log(LogLevel::Info, "Spectator", oss.str());
     }
 
     registry_.removeConnection(hdl);
@@ -113,8 +127,10 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
             roomManager_.tryRebind(auth.username, hdl, auth.rating);
         if (rebind.ok) {
             sendAll(rebind.messages);
-            std::cout << "Player " << auth.username << " rebound to match "
-                      << rebind.matchId << " as " << rebind.color << '\n';
+            std::ostringstream oss;
+            oss << "Player " << auth.username << " rebound to match "
+                << rebind.matchId << " as " << rebind.color;
+            logger_.log(LogLevel::Info, "Auth", oss.str());
             return;
         }
 
@@ -129,10 +145,13 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         registry_.setAuthenticated(hdl, auth.username, auth.rating);
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
-        std::cout << "Player " << auth.username << " authenticated (rating "
-                  << auth.rating << ")\n";
+        std::ostringstream oss;
+        oss << "Player " << auth.username << " authenticated (rating "
+            << auth.rating << ")";
+        logger_.log(LogLevel::Info, "Auth", oss.str());
     } catch (const std::exception& ex) {
-        std::cerr << "AUTH failed: " << ex.what() << '\n';
+        logger_.log(LogLevel::Error, "Auth",
+                    std::string("AUTH failed: ") + ex.what(), std::cerr);
         sendJson(hdl, protocol::serializeErrorJson("runtime_error"));
     }
 }
@@ -215,8 +234,10 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             }
             const ClientConn* after = registry_.getClient(hdl);
             if (after != nullptr) {
-                std::cout << "Player " << after->username
-                          << " entered queue (rating " << after->rating << ")\n";
+                std::ostringstream oss;
+                oss << "Player " << after->username << " entered queue (rating "
+                    << after->rating << ")";
+                logger_.log(LogLevel::Info, "Matchmaking", oss.str());
             }
             if (play.kind == MatchPlayResult::Kind::Searching) {
                 sendJson(hdl, protocol::serializeSearchingJson());
@@ -260,7 +281,8 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
     for (const MatchExpireEvent& event : expired) {
         const ClientConn* client = registry_.getClient(event.hdl);
         if (client != nullptr) {
-            std::cout << "Matchmaking timeout for " << client->username << '\n';
+            logger_.log(LogLevel::Warn, "Matchmaking",
+                        "Matchmaking timeout for " + client->username);
         }
         sendJson(event.hdl, protocol::serializeErrorJson("match_not_found"));
     }
@@ -278,20 +300,30 @@ int WebSocketServer::run() {
         running_ = true;
         scheduleTick();
 
-        std::cout << "Kung Fu Chess WebSocket server listening on port " << kPort
-                  << '\n';
-        std::cout << "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM\n";
-        std::cout << "Matchmaking: ELO +/-" << MatchQueue::kEloWindow
-                  << ", timeout " << (MatchQueue::kQueueTimeoutMs / 1000)
-                  << "s\n";
-        std::cout << "Rooms: CREATE_ROOM [code] | JOIN_ROOM <code> | LEAVE_ROOM\n";
-        std::cout << "Commands after match: WMe2e4 | WJe2 | WAIT 100 | STATE\n";
+        {
+            std::ostringstream oss;
+            oss << "Kung Fu Chess WebSocket server listening on port " << kPort;
+            logger_.log(LogLevel::Info, "Server", oss.str());
+        }
+        logger_.log(LogLevel::Info, "Server",
+                    "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");
+        {
+            std::ostringstream oss;
+            oss << "Matchmaking: ELO +/-" << MatchQueue::kEloWindow
+                << ", timeout " << (MatchQueue::kQueueTimeoutMs / 1000) << "s";
+            logger_.log(LogLevel::Info, "Server", oss.str());
+        }
+        logger_.log(LogLevel::Info, "Server",
+                    "Rooms: CREATE_ROOM [code] | JOIN_ROOM <code> | LEAVE_ROOM");
+        logger_.log(LogLevel::Info, "Server",
+                    "Commands after match: WMe2e4 | WJe2 | WAIT 100 | STATE");
 
         server_.run();
         running_ = false;
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr << "Server failed: " << ex.what() << '\n';
+        logger_.log(LogLevel::Error, "Server",
+                    std::string("Server failed: ") + ex.what(), std::cerr);
         running_ = false;
         return 1;
     }

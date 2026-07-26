@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <sstream>
 
 namespace {
@@ -100,5 +101,55 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
         CHECK(room.session().engine().isGameOver());
         room.session().endGame('B', "disconnect_timeout");
         CHECK(room.session().engine().isGameOver());
+    }
+
+    SUBCASE("second disconnect after rebind resets the reconnect deadline") {
+        CHECK(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
+        const auto almostExpired =
+            now + std::chrono::milliseconds(MatchRoom::kReconnectTimeoutMs - 500);
+        ConnectionHdl white2 = makeHdl(aliveW2);
+        REQUIRE(room.tryRebindSeat("alice", white2, almostExpired).ok);
+
+        const auto secondDisconnectAt = almostExpired;
+        CHECK(room.markDisconnected(white2, secondDisconnectAt) ==
+              MarkDisconnectResult::SoftMarked);
+        // Old remaining time would already be ~0; a reset deadline should still
+        // show nearly the full 20s window from the second disconnect.
+        const auto shortlyAfter = secondDisconnectAt + std::chrono::milliseconds(200);
+        const std::optional<int> remaining =
+            room.flooredSecondsRemaining(shortlyAfter);
+        REQUIRE(remaining.has_value());
+        CHECK(*remaining >= 19);
+        CHECK_FALSE(room.reconnectDeadlineExpired(shortlyAfter));
+
+        const auto afterFullWindow =
+            secondDisconnectAt +
+            std::chrono::milliseconds(MatchRoom::kReconnectTimeoutMs + 1);
+        CHECK(room.reconnectDeadlineExpired(afterFullWindow));
+    }
+
+    SUBCASE("endGame disconnect_timeout updates ELO via RatingSubscriber") {
+        users.loginOrRegister("alice", "x");
+        users.loginOrRegister("bob", "x");
+        const int aliceBefore = users.loginOrRegister("alice", "x").rating;
+        const int bobBefore = users.loginOrRegister("bob", "x").rating;
+        room.session().endGame('B', "disconnect_timeout");
+        const int aliceAfter = users.loginOrRegister("alice", "x").rating;
+        const int bobAfter = users.loginOrRegister("bob", "x").rating;
+        CHECK(bobAfter > bobBefore);
+        CHECK(aliceAfter < aliceBefore);
+    }
+
+    SUBCASE("double-disconnect does not publish GameEnded or change ELO") {
+        users.loginOrRegister("alice", "x");
+        users.loginOrRegister("bob", "x");
+        const int aliceBefore = users.loginOrRegister("alice", "x").rating;
+        const int bobBefore = users.loginOrRegister("bob", "x").rating;
+        CHECK(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
+        CHECK(room.markDisconnected(black, now) ==
+              MarkDisconnectResult::DoubleDisconnect);
+        CHECK_FALSE(room.session().engine().isGameOver());
+        CHECK(users.loginOrRegister("alice", "x").rating == aliceBefore);
+        CHECK(users.loginOrRegister("bob", "x").rating == bobBefore);
     }
 }

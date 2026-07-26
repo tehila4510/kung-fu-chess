@@ -6,10 +6,15 @@
 #include "protocol/StateDeserializer.h"
 #include "protocol/StateSerializer.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -74,16 +79,19 @@ struct RoomFixture {
     std::shared_ptr<void> aliveB;
     std::shared_ptr<void> aliveC;
     std::shared_ptr<void> aliveD;
+    std::shared_ptr<void> aliveE;
     ConnectionHdl host = makeHdl(aliveA);
     ConnectionHdl guest = makeHdl(aliveB);
     ConnectionHdl third = makeHdl(aliveC);
     ConnectionHdl fourth = makeHdl(aliveD);
+    ConnectionHdl fifth = makeHdl(aliveE);
 
     RoomFixture() {
         auth(registry, host, "alice", 1500);
         auth(registry, guest, "bob", 1510);
         auth(registry, third, "carol", 1520);
         auth(registry, fourth, "dave", 1530);
+        auth(registry, fifth, "erin", 1540);
     }
 };
 
@@ -131,6 +139,19 @@ TEST_CASE("RoomManager happy paths") {
         const RoomCommandResult joined = f.rooms.joinWaitingRoom(f.guest, code);
         CHECK(joined.errorReason.empty());
         CHECK(payloadHasKind(joined.messages, protocol::RemoteMessageKind::Welcome));
+    }
+
+    SUBCASE("generated empty codes are unique across concurrent waiting rooms") {
+        std::set<std::string> codes;
+        for (ConnectionHdl hdl :
+             {f.host, f.guest, f.third, f.fourth}) {
+            const RoomCommandResult created = f.rooms.createWaitingRoom(hdl, "");
+            REQUIRE(created.errorReason.empty());
+            const std::string code = roomWaitingCode(created.messages);
+            CHECK(code.size() == 6);
+            CHECK(codes.insert(code).second);
+        }
+        CHECK(codes.size() == 4);
     }
 
     SUBCASE("join is case-insensitive and seats White then Black") {
@@ -430,5 +451,226 @@ TEST_CASE("RoomManager spectator join edge cases") {
         REQUIRE(f.rooms.joinWaitingRoom(f.third, "MIXED1").errorReason.empty());
         CHECK(f.rooms.joinWaitingRoom(f.third, "MIXED1").errorReason ==
               "viewer_cannot_play");
+    }
+
+    SUBCASE("Viewer of room A cannot JOIN room B") {
+        REQUIRE(f.rooms.createWaitingRoom(f.third, "roomB").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.fourth, "MIXED1").errorReason.empty());
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::Viewer);
+        CHECK(f.rooms.joinWaitingRoom(f.fourth, "ROOMB").errorReason ==
+              "viewer_cannot_play");
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::Viewer);
+        CHECK(f.registry.getClient(f.fourth)->matchId ==
+              f.registry.getClient(f.host)->matchId);
+    }
+}
+
+TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
+    RoomFixture f;
+
+    SUBCASE("waiting creator disconnect path frees code immediately") {
+        // WebSocketServer::onClose calls cancelWaitingRoom for WaitingInRoom.
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "sock1").errorReason.empty());
+        REQUIRE(f.rooms.cancelWaitingRoom(f.host).errorReason.empty());
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Authenticated);
+        CHECK(f.rooms.joinWaitingRoom(f.guest, "sock1").errorReason ==
+              "room_not_found");
+        CHECK(f.rooms.createWaitingRoom(f.guest, "sock1").errorReason.empty());
+    }
+
+    SUBCASE("serialized CREATE race: exactly one wins identical code") {
+        // Server handlers are serialized; model the race as back-to-back creates.
+        std::atomic<int> wins{0};
+        std::atomic<int> taken{0};
+        std::mutex roomsMutex;
+        auto tryCreate = [&](ConnectionHdl hdl) {
+            std::lock_guard<std::mutex> lock(roomsMutex);
+            const RoomCommandResult created =
+                f.rooms.createWaitingRoom(hdl, "race1");
+            if (created.errorReason.empty()) {
+                wins.fetch_add(1);
+            } else if (created.errorReason == "room_code_taken") {
+                taken.fetch_add(1);
+            }
+        };
+        std::thread t1(tryCreate, f.host);
+        std::thread t2(tryCreate, f.guest);
+        t1.join();
+        t2.join();
+        CHECK(wins.load() == 1);
+        CHECK(taken.load() == 1);
+        const bool hostWaiting =
+            f.registry.getClient(f.host)->state == ClientState::WaitingInRoom;
+        const bool guestWaiting =
+            f.registry.getClient(f.guest)->state == ClientState::WaitingInRoom;
+        CHECK(hostWaiting != guestWaiting);
+    }
+
+    SUBCASE("code reusable after live match tear-down") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "again").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "again").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        REQUIRE(matchId >= 0);
+        f.rooms.tearDownMatch(matchId, ConnectionHdl{});
+        CHECK(f.rooms.joinWaitingRoom(f.third, "again").errorReason ==
+              "room_not_found");
+        const RoomCommandResult reused = f.rooms.createWaitingRoom(f.third, "again");
+        CHECK(reused.errorReason.empty());
+        CHECK(roomWaitingCode(reused.messages) == "AGAIN");
+    }
+
+    SUBCASE("spectator join gets non-empty current board state") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "liveS").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "liveS").errorReason.empty());
+        REQUIRE(f.rooms.handleSeatedCommand(f.host, "WMe2e4").errorReason.empty());
+
+        const RoomCommandResult spectated =
+            f.rooms.joinWaitingRoom(f.third, "liveS");
+        REQUIRE(spectated.errorReason.empty());
+        bool sawState = false;
+        for (const auto& message : spectated.messages) {
+            const protocol::RemoteMessage parsed =
+                protocol::deserializeRemoteMessage(message.payload);
+            if (parsed.kind != protocol::RemoteMessageKind::State) {
+                continue;
+            }
+            sawState = true;
+            CHECK_FALSE(parsed.state.snapshot.cells.empty());
+        }
+        CHECK(sawState);
+        CHECK(f.registry.getClient(f.third)->color == '?');
+    }
+
+    SUBCASE("spectator seated-command is rejected and does not move") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "ro1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "ro1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "ro1").errorReason.empty());
+        // Wire layer maps Viewer moves to viewer_readonly; RoomManager rejects
+        // non-Seated handles as not_seated before any engine call.
+        const RoomCommandResult rejected =
+            f.rooms.handleSeatedCommand(f.third, "WMd7d5");
+        CHECK(rejected.errorReason == "not_seated");
+        CHECK(rejected.messages.empty());
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Viewer);
+    }
+
+    SUBCASE("three spectators all receive the same move broadcast") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "crowd").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "crowd").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "crowd").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.fourth, "crowd").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.fifth, "crowd").errorReason.empty());
+
+        const RoomCommandResult moved =
+            f.rooms.handleSeatedCommand(f.host, "WMe2e4");
+        CHECK(moved.errorReason.empty());
+        CHECK(messagesContainFor(moved.messages, f.third,
+                                 protocol::RemoteMessageKind::State));
+        CHECK(messagesContainFor(moved.messages, f.fourth,
+                                 protocol::RemoteMessageKind::State));
+        CHECK(messagesContainFor(moved.messages, f.fifth,
+                                 protocol::RemoteMessageKind::State));
+    }
+
+    SUBCASE("match end while spectating returns Viewer to Authenticated") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "end1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "end1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "end1").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+
+        // Force game-over then seat disconnect → AlreadyOver tear-down.
+        // Find MatchRoom via markSeatDisconnected after endGame through soft path:
+        // endGame via timeout path with registered users.
+        f.users.loginOrRegister("alice", "x");
+        f.users.loginOrRegister("bob", "x");
+        const auto past = std::chrono::steady_clock::now() -
+                          std::chrono::milliseconds(
+                              MatchRoom::kReconnectTimeoutMs + 1000);
+        REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
+                SoftDisconnectOutcome::Kind::SoftMarked);
+        const auto msgs = f.rooms.tickAll(16);
+        CHECK(messagesContainFor(msgs, f.third,
+                                 protocol::RemoteMessageKind::Error));
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
+        CHECK(f.rooms.createWaitingRoom(f.third, "fresh").errorReason.empty());
+    }
+
+    SUBCASE("JOIN after both seats torn down is room_not_found") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "dead1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "dead1").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        REQUIRE(f.rooms.markSeatDisconnected(
+                      matchId, f.host, std::chrono::steady_clock::now())
+                    .kind == SoftDisconnectOutcome::Kind::SoftMarked);
+        REQUIRE(f.rooms.markSeatDisconnected(
+                      matchId, f.guest, std::chrono::steady_clock::now())
+                    .kind == SoftDisconnectOutcome::Kind::DoubleDisconnect);
+        CHECK(f.rooms.joinWaitingRoom(f.third, "dead1").errorReason ==
+              "room_not_found");
+    }
+
+    SUBCASE("soft-disconnect rebind resumes and lifts freeze") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "reb1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "reb1").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        const auto now = std::chrono::steady_clock::now();
+        REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, now).kind ==
+                SoftDisconnectOutcome::Kind::SoftMarked);
+        CHECK(f.rooms.handleSeatedCommand(f.guest, "BMd7d5").errorReason ==
+              "awaiting_reconnect");
+
+        // Mirror onClose: drop the dead socket before AUTH rebind.
+        f.registry.removeConnection(f.host);
+        std::shared_ptr<void> aliveNew;
+        ConnectionHdl host2 = makeHdl(aliveNew);
+        f.registry.registerConnection(host2);
+        const RebindOutcome rebound = f.rooms.tryRebind("alice", host2, 1500);
+        CHECK(rebound.ok);
+        CHECK(rebound.color == 'W');
+        CHECK(messagesContainFor(rebound.messages, f.guest,
+                                 protocol::RemoteMessageKind::OpponentReconnected));
+        CHECK(f.rooms.handleSeatedCommand(f.guest, "BMd7d5").errorReason.empty());
+    }
+
+    SUBCASE("disconnect_timeout updates ELO for both players") {
+        f.users.loginOrRegister("alice", "pw");
+        f.users.loginOrRegister("bob", "pw");
+        const int aliceBefore = f.users.loginOrRegister("alice", "pw").rating;
+        const int bobBefore = f.users.loginOrRegister("bob", "pw").rating;
+
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "elo1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "elo1").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        const auto past = std::chrono::steady_clock::now() -
+                          std::chrono::milliseconds(
+                              MatchRoom::kReconnectTimeoutMs + 1000);
+        REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
+                SoftDisconnectOutcome::Kind::SoftMarked);
+        f.rooms.tickAll(16);
+
+        const int aliceAfter = f.users.loginOrRegister("alice", "pw").rating;
+        const int bobAfter = f.users.loginOrRegister("bob", "pw").rating;
+        // Black (bob) wins on white disconnect timeout.
+        CHECK(bobAfter > bobBefore);
+        CHECK(aliceAfter < aliceBefore);
+    }
+
+    SUBCASE("double-disconnect tears down without ELO change") {
+        f.users.loginOrRegister("alice", "pw");
+        f.users.loginOrRegister("bob", "pw");
+        const int aliceBefore = f.users.loginOrRegister("alice", "pw").rating;
+        const int bobBefore = f.users.loginOrRegister("bob", "pw").rating;
+
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "elo0").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "elo0").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        const auto now = std::chrono::steady_clock::now();
+        REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, now).kind ==
+                SoftDisconnectOutcome::Kind::SoftMarked);
+        REQUIRE(f.rooms.markSeatDisconnected(matchId, f.guest, now).kind ==
+                SoftDisconnectOutcome::Kind::DoubleDisconnect);
+
+        CHECK(f.users.loginOrRegister("alice", "pw").rating == aliceBefore);
+        CHECK(f.users.loginOrRegister("bob", "pw").rating == bobBefore);
     }
 }

@@ -6,13 +6,16 @@
 #include "graphics/IBoardInput.h"
 #include "rules/RuleEngine.h"
 
+class Logger;
+
 namespace client {
 
 // Online seated board clicks: local selection + wire moves/jumps via WebSocketClient.
 // Does not use Controller or a local GameEngine.
 class RemoteBoardInput : public graphics::IBoardInput {
 public:
-    RemoteBoardInput(WebSocketClient& client, RemoteStateSource& remote);
+    RemoteBoardInput(WebSocketClient& client, RemoteStateSource& remote,
+                     Logger* logger = nullptr);
 
     void handleClick(const view::MouseClick& click,
                      const BoardMapper& mapper) override;
@@ -31,6 +34,7 @@ private:
 
     WebSocketClient& client_;
     RemoteStateSource& remote_;
+    Logger* logger_ = nullptr;
     RuleEngine ruleEngine_;
     bool hasSelection_ = false;
     Position selection_;

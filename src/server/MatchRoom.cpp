@@ -9,8 +9,11 @@ bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
 }  // namespace
 
 MatchRoom::MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
-                     SoundSubscriber* sound)
-    : matchId_(matchId), rating_(users), moveLog_(moveLog), sound_(sound) {
+                     SoundSubscriber* sound, Logger* logger)
+    : matchId_(matchId),
+      rating_(users, logger),
+      moveLog_(moveLog),
+      sound_(sound) {
     if (moveLog_ != nullptr) {
         session_.bus().subscribe(moveLog_);
     }

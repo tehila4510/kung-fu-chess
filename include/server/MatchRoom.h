@@ -17,6 +17,8 @@
 #include "bus/SoundSubscriber.h"
 #include "server/GameSession.h"
 
+class Logger;
+
 #include <websocketpp/common/connection_hdl.hpp>
 
 #include <chrono>
@@ -67,7 +69,7 @@ private:
 
 public:
     MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
-              SoundSubscriber* sound);
+              SoundSubscriber* sound, Logger* logger = nullptr);
     ~MatchRoom();
 
     MatchRoom(const MatchRoom&) = delete;

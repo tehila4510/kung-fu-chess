@@ -1,7 +1,9 @@
 #include "client/SessionBootstrap.h"
 
 #include "protocol/StateDeserializer.h"
+#include "util/Logger.h"
 
+#include <sstream>
 #include <string>
 
 namespace client {
@@ -17,11 +19,18 @@ bool startsWith(const std::string& line, const char* prefix) {
 BootstrapResult SessionBootstrap::run(WebSocketClient& client,
                                       const std::string& host,
                                       std::uint16_t port, std::istream& in,
-                                      std::ostream& out) {
+                                      std::ostream& out, Logger* logger) {
     BootstrapResult result;
 
     try {
-        out << "Connecting to ws://" << host << ":" << port << "...\n";
+        std::ostringstream oss;
+        oss << "Connecting to ws://" << host << ":" << port << "...";
+        const std::string msg = oss.str();
+        if (logger != nullptr) {
+            logger->log(LogLevel::Info, "Auth", msg, out);
+        } else {
+            out << msg << '\n';
+        }
         client.connect(host, port);
     } catch (const std::exception& ex) {
         result.error = ex.what();
@@ -102,13 +111,27 @@ BootstrapResult SessionBootstrap::run(WebSocketClient& client,
                 }
                 result.rating = msg.authOk.rating;
                 result.role = msg.authOk.role;
-                out << "Authenticated as " << result.username << " (rating "
-                    << result.rating << ", role " << result.role << ")\n";
+                std::ostringstream oss;
+                oss << "Authenticated as " << result.username << " (rating "
+                    << result.rating << ", role " << result.role << ")";
+                const std::string okMsg = oss.str();
+                if (logger != nullptr) {
+                    logger->log(LogLevel::Info, "Auth", okMsg, out);
+                } else {
+                    out << okMsg << '\n';
+                }
                 return result;
             }
             if (msg.kind == protocol::RemoteMessageKind::Error) {
-                out << "AUTH failed: " << msg.reason
-                    << ". Try again (AUTH <user> <pass>).\n";
+                std::ostringstream oss;
+                oss << "AUTH failed: " << msg.reason
+                    << ". Try again (AUTH <user> <pass>).";
+                const std::string failMsg = oss.str();
+                if (logger != nullptr) {
+                    logger->log(LogLevel::Warn, "Auth", failMsg, out);
+                } else {
+                    out << failMsg << '\n';
+                }
                 done = true;
                 break;
             }

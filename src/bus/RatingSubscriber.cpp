@@ -1,8 +1,11 @@
 #include "bus/RatingSubscriber.h"
 
+#include "util/Logger.h"
+
 #include <iostream>
 
-RatingSubscriber::RatingSubscriber(UserService& users) : users_(users) {}
+RatingSubscriber::RatingSubscriber(UserService& users, Logger* logger)
+    : users_(users), logger_(logger) {}
 
 void RatingSubscriber::setSeat(char color, const std::string& username) {
     if (color == 'W') {
@@ -28,13 +31,24 @@ void RatingSubscriber::onEvent(const GameEvent& event) {
         return;
     }
     if (event.color != 'W' && event.color != 'B') {
-        std::cerr << "RatingSubscriber: GameEnded missing winner color\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Error, "Rating",
+                         "GameEnded missing winner color", std::cerr);
+        } else {
+            std::cerr << "RatingSubscriber: GameEnded missing winner color\n";
+        }
         return;
     }
 
     try {
         users_.applyGameResult(whiteUsername_, blackUsername_, event.color);
     } catch (const std::exception& ex) {
-        std::cerr << "RatingSubscriber failed: " << ex.what() << '\n';
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Error, "Rating",
+                         std::string("RatingSubscriber failed: ") + ex.what(),
+                         std::cerr);
+        } else {
+            std::cerr << "RatingSubscriber failed: " << ex.what() << '\n';
+        }
     }
 }

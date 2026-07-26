@@ -18,6 +18,7 @@
 #include "server/ConnectionRegistry.h"
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
+#include "util/Logger.h"
 
 #include <asio.hpp>
 #include <websocketpp/config/asio_no_tls.hpp>
@@ -33,6 +34,8 @@ class WebSocketServer {
     static constexpr uint16_t kPort = 9002;
     static constexpr int kTickMs = 50;
 
+    // Declared before users_/roomManager_ so Logger outlives dependents.
+    Logger logger_;
     WsServer server_;
     UserRepository usersRepo_;
     UserService users_;

@@ -23,6 +23,7 @@ alwaysApply: true
 | Protocol | `protocol/` | Algebraic ↔ `Position`; plain-text commands in (`AUTH`, `PLAY`, moves); JSON state/events out (`StateSerializer` / `StateDeserializer`) |
 | Auth | `auth/` | `AuthController` → `UserService` → `UserRepository` (SQLite); `PasswordHasher` (bcrypt), `Elo` — server-only |
 | Server | `server/` | `ConnectionRegistry` (client FSM) + `MatchCoordinator`/`MatchQueue` (ELO±100, 60s) + `RoomManager`/`MatchRoom` (waiting rooms by code + per-match `GameSession` + `RatingSubscriber` + spectator list) + thin `WebSocketServer` — AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM, multi-match, auto-tick; live-code JOIN → `Viewer` spectators |
+| Util | `util/` | Shared `Logger` (`LogLevel` Info/Warn/Error); appends to `logs/server.log` / `logs/client.log` and mirrors to console; Info-level `tee()` for MoveLog/Sound |
 | App | `App`, `GraphicsApplication`, `main`, `graphics_main`, `server_main` | Composition roots: console, graphics, WebSocket server |
 
 ## Dependency rule

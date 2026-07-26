@@ -12,6 +12,8 @@
 #include <set>
 #include <string>
 
+class Logger;
+
 namespace graphics {
 
 // Board click handling. Online injects RemoteBoardInput (Play is separate).
@@ -42,7 +44,8 @@ public:
     using PieceLookup = std::function<std::string(const Position&)>;
 
     LocalBoardInput(Controller& controller, GameEngine& engine,
-                    EventPublisher publish, PieceLookup pieceAt);
+                    EventPublisher publish, PieceLookup pieceAt,
+                    Logger* logger = nullptr);
 
     void handleClick(const view::MouseClick& click,
                      const BoardMapper& mapper) override;
@@ -55,6 +58,7 @@ private:
     GameEngine& engine_;
     EventPublisher publish_;
     PieceLookup pieceAt_;
+    Logger* logger_ = nullptr;
 };
 
 }  // namespace graphics

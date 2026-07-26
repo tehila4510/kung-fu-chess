@@ -2,10 +2,25 @@
 
 #include "bus/GameEvent.h"
 #include "protocol/Algebraic.h"
+#include "util/Logger.h"
 
 #include <iostream>
+#include <sstream>
 
 namespace graphics {
+namespace {
+
+void logInput(Logger* logger, LogLevel level, const std::string& message) {
+    if (logger != nullptr) {
+        logger->log(level, "Input", message);
+    } else if (level == LogLevel::Warn) {
+        std::cout << message << '\n';
+    } else {
+        std::cout << message << '\n';
+    }
+}
+
+}  // namespace
 
 void NoOpBoardInput::handleClick(const view::MouseClick&, const BoardMapper&) {}
 
@@ -22,11 +37,13 @@ std::set<Position> NoOpBoardInput::legalMovesFromSelection() const {
 }
 
 LocalBoardInput::LocalBoardInput(Controller& controller, GameEngine& engine,
-                                 EventPublisher publish, PieceLookup pieceAt)
+                                 EventPublisher publish, PieceLookup pieceAt,
+                                 Logger* logger)
     : controller_(controller),
       engine_(engine),
       publish_(std::move(publish)),
-      pieceAt_(std::move(pieceAt)) {}
+      pieceAt_(std::move(pieceAt)),
+      logger_(logger) {}
 
 void LocalBoardInput::handleClick(const view::MouseClick& click,
                                   const BoardMapper& mapper) {
@@ -41,7 +58,9 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
                 publish_(cleared);
             }
         }
-        std::cout << "Click off board at (" << click.x << ", " << click.y << ")\n";
+        std::ostringstream oss;
+        oss << "Click off board at (" << click.x << ", " << click.y << ")";
+        logInput(logger_, LogLevel::Info, oss.str());
         return;
     }
 
@@ -49,8 +68,9 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
         const std::string piece = pieceAt_(*cell);
         const MoveOutcome result = controller_.jump(*cell);
         if (result.is_accepted) {
-            std::cout << "Jump accepted at (" << cell->row << ", " << cell->col
-                      << ")\n";
+            std::ostringstream oss;
+            oss << "Jump accepted at (" << cell->row << ", " << cell->col << ")";
+            logInput(logger_, LogLevel::Info, oss.str());
             const std::string square =
                 protocol::positionToSquare(*cell, engine_.rowCount());
             GameEvent jumpEvent;
@@ -62,7 +82,8 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
             jumpEvent.to = square;
             publish_(jumpEvent);
         } else {
-            std::cout << "Jump rejected: " << result.reason << '\n';
+            logInput(logger_, LogLevel::Warn,
+                     "Jump rejected: " + result.reason);
         }
         return;
     }
@@ -73,8 +94,9 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
     const ClickResult result = controller_.click(*cell);
     switch (result.outcome) {
         case ClickOutcome::Selected: {
-            std::cout << "Selected piece at (" << cell->row << ", " << cell->col
-                      << ")\n";
+            std::ostringstream oss;
+            oss << "Selected piece at (" << cell->row << ", " << cell->col << ")";
+            logInput(logger_, LogLevel::Info, oss.str());
             const std::string piece = pieceAt_(*cell);
             GameEvent selected;
             selected.type = GameEventType::PieceSelected;
@@ -85,7 +107,7 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
             break;
         }
         case ClickOutcome::Cleared: {
-            std::cout << "Selection cleared\n";
+            logInput(logger_, LogLevel::Info, "Selection cleared");
             GameEvent cleared;
             cleared.type = GameEventType::SelectionCleared;
             publish_(cleared);
@@ -93,8 +115,10 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
         }
         case ClickOutcome::MoveRequested:
             if (result.moveResult.is_accepted) {
-                std::cout << "Move accepted to (" << cell->row << ", " << cell->col
-                          << ")\n";
+                std::ostringstream oss;
+                oss << "Move accepted to (" << cell->row << ", " << cell->col
+                    << ")";
+                logInput(logger_, LogLevel::Info, oss.str());
                 GameEvent moveEvent;
                 moveEvent.type = GameEventType::MoveMade;
                 moveEvent.color =
@@ -106,16 +130,19 @@ void LocalBoardInput::handleClick(const view::MouseClick& click,
                     protocol::positionToSquare(*cell, engine_.rowCount());
                 publish_(moveEvent);
             } else {
-                std::cout << "Move rejected: " << result.moveResult.reason << '\n';
+                logInput(logger_, LogLevel::Warn,
+                         "Move rejected: " + result.moveResult.reason);
                 GameEvent cleared;
                 cleared.type = GameEventType::SelectionCleared;
                 publish_(cleared);
             }
             break;
-        case ClickOutcome::Ignored:
-            std::cout << "Click ignored at (" << cell->row << ", " << cell->col
-                      << ")\n";
+        case ClickOutcome::Ignored: {
+            std::ostringstream oss;
+            oss << "Click ignored at (" << cell->row << ", " << cell->col << ")";
+            logInput(logger_, LogLevel::Warn, oss.str());
             break;
+        }
     }
 }
 

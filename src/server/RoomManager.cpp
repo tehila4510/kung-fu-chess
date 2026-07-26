@@ -1,10 +1,12 @@
 #include "server/RoomManager.h"
 
 #include "protocol/StateSerializer.h"
+#include "util/Logger.h"
 
 #include <cctype>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <vector>
 
 namespace {
@@ -68,11 +70,21 @@ std::string generateRoomCodeCandidate() {
 
 RoomManager::RoomManager(ConnectionRegistry& registry, UserService& users,
                          std::ostream& moveLogOut, std::string soundsDir,
-                         std::ostream& soundOut)
+                         std::ostream& soundOut, Logger* logger)
     : registry_(registry),
       users_(users),
+      logger_(logger),
       moveLog_(moveLogOut),
       sound_(std::move(soundsDir), soundOut) {}
+
+void RoomManager::logInfo(const std::string& component,
+                          const std::string& message) const {
+    if (logger_ != nullptr) {
+        logger_->log(LogLevel::Info, component, message);
+    } else {
+        std::cout << message << '\n';
+    }
+}
 
 void RoomManager::appendBroadcast(const MatchRoom& room,
                                   const std::string& payload,
@@ -163,7 +175,8 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
     }
 
     const int matchId = nextMatchId_++;
-    auto room = std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_);
+    auto room =
+        std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
     room->seatPlayers(white, whiteClient->username, black, blackClient->username);
 
     registry_.setSeated(white, matchId, 'W');
@@ -181,8 +194,12 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
     out.push_back(OutboundMessage{black, welcomeB});
     out.push_back(OutboundMessage{black, stateB});
 
-    std::cout << "Match " << matchId << ": " << whiteClient->username
-              << " (W) vs " << blackClient->username << " (B)\n";
+    {
+        std::ostringstream oss;
+        oss << "Match " << matchId << ": " << whiteClient->username << " (W) vs "
+            << blackClient->username << " (B)";
+        logInfo("Match", oss.str());
+    }
 
     rooms_[matchId] = std::move(room);
     return out;
@@ -234,8 +251,11 @@ RoomCommandResult RoomManager::createWaitingRoom(
 
     result.messages.push_back(
         OutboundMessage{hdl, protocol::serializeRoomWaitingJson(code)});
-    std::cout << "Room " << code << " waiting (host " << client->username
-              << ")\n";
+    {
+        std::ostringstream oss;
+        oss << "Room " << code << " waiting (host " << client->username << ")";
+        logInfo("Room", oss.str());
+    }
     return result;
 }
 
@@ -277,8 +297,12 @@ RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
         result.messages.push_back(OutboundMessage{
             hdl, protocol::serializeGameStateJson(room.session().engine(), {},
                                                   "ok", "spectate")});
-        std::cout << "Viewer " << client->username << " joined match "
-                  << room.matchId() << " via room " << normalized << '\n';
+        {
+            std::ostringstream oss;
+            oss << "Viewer " << client->username << " joined match "
+                << room.matchId() << " via room " << normalized;
+            logInfo("Spectator", oss.str());
+        }
         return result;
     }
 
@@ -297,8 +321,11 @@ RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
 
     liveCodeToMatchId_[normalized] = assignedMatchId;
     matchIdToCode_[assignedMatchId] = normalized;
-    std::cout << "Room " << normalized << " started as match " << assignedMatchId
-              << '\n';
+    {
+        std::ostringstream oss;
+        oss << "Room " << normalized << " started as match " << assignedMatchId;
+        logInfo("Room", oss.str());
+    }
     return result;
 }
 
@@ -337,7 +364,7 @@ RoomCommandResult RoomManager::cancelWaitingRoom(ConnectionHdl hdl) {
     registry_.setAuthenticatedFromWaiting(hdl);
     result.messages.push_back(
         OutboundMessage{hdl, protocol::serializeRoomLeftJson()});
-    std::cout << "Room " << erasedCode << " cancelled by host\n";
+    logInfo("Room", "Room " + erasedCode + " cancelled by host");
     return result;
 }
 

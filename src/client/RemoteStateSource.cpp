@@ -2,6 +2,7 @@
 
 #include "client/WebSocketClient.h"
 #include "protocol/StateDeserializer.h"
+#include "util/Logger.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -38,6 +39,10 @@ void RemoteStateSource::configureReconnect(WebSocketClient& client,
 
 void RemoteStateSource::setEventBus(EventBus* bus) {
     bus_ = bus;
+}
+
+void RemoteStateSource::setLogger(Logger* logger) {
+    logger_ = logger;
 }
 
 void RemoteStateSource::advance(int /*dtMs*/) {
@@ -173,7 +178,14 @@ void RemoteStateSource::reconnectWorker() {
         // here (the render thread owns applyMessage via advance).
         client_->send("AUTH " + username_ + " " + password_);
     } catch (const std::exception& ex) {
-        std::cerr << "Seat resume reconnect failed: " << ex.what() << '\n';
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Error, "Reconnect",
+                         std::string("Seat resume reconnect failed: ") +
+                             ex.what(),
+                         std::cerr);
+        } else {
+            std::cerr << "Seat resume reconnect failed: " << ex.what() << '\n';
+        }
         inbound_.push(R"({"type":"disconnected","reason":"reconnect_failed"})");
     }
     reconnectRunning_ = false;
@@ -278,7 +290,12 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 statusLine_ = "Error: " + message.reason;
             }
             if (!message.reason.empty()) {
-                std::cerr << "Server error: " << message.reason << '\n';
+                if (logger_ != nullptr) {
+                    logger_->log(LogLevel::Warn, "Server",
+                                 "Server error: " + message.reason);
+                } else {
+                    std::cerr << "Server error: " << message.reason << '\n';
+                }
             }
             break;
         case protocol::RemoteMessageKind::Disconnected:

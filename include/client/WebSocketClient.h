@@ -19,6 +19,8 @@
 #include <string>
 #include <thread>
 
+class Logger;
+
 namespace client {
 
 // Persistent WebSocket client. I/O runs on a dedicated background thread.
@@ -49,7 +51,10 @@ public:
     // Best-effort shutdown. Safe to call before a subsequent connect().
     void close();
 
+    void setLogger(Logger* logger);
+
 private:
+    Logger* logger_ = nullptr;
     struct Impl;
 
     void resetImpl();

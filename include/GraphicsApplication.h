@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+class Logger;
+
 class GraphicsApplication {
 public:
     // bus may be null. When non-null, sound/history subscribe (offline local
@@ -32,7 +34,7 @@ public:
                         client::IMatchmaker& matchmaker,
                         graphics::IBoardInput& boardInput,
                         graphics::IFrameSideEffects& sideEffects,
-                        EventBus* bus);
+                        EventBus* bus, Logger* logger = nullptr);
     ~GraphicsApplication();
 
     GraphicsApplication(const GraphicsApplication&) = delete;
@@ -87,6 +89,7 @@ private:
     graphics::IBoardInput& boardInput_;
     graphics::IFrameSideEffects& sideEffects_;
     EventBus* bus_ = nullptr;
+    Logger* logger_ = nullptr;
 
     BoardMapper mapper_;
     graphics::AnimationCache cache_;

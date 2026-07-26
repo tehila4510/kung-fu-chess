@@ -7,6 +7,8 @@
 #include <iostream>
 #include <string>
 
+class Logger;
+
 namespace client {
 
 struct BootstrapResult {
@@ -24,7 +26,8 @@ public:
     static constexpr int kAuthTimeoutMs = 60000;
 
     BootstrapResult run(WebSocketClient& client, const std::string& host,
-                        std::uint16_t port, std::istream& in, std::ostream& out);
+                        std::uint16_t port, std::istream& in, std::ostream& out,
+                        Logger* logger = nullptr);
 };
 
 }  // namespace client

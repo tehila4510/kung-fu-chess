@@ -6,12 +6,15 @@
 
 #include <string>
 
+class Logger;
+
 // Business rules for users: auth and ELO updates. No SQL, no wire parsing.
 class UserService {
     UserRepository& repo_;
+    Logger* logger_ = nullptr;
 
 public:
-    explicit UserService(UserRepository& repo);
+    explicit UserService(UserRepository& repo, Logger* logger = nullptr);
 
     // Unknown username -> create with rating 1200. Known -> verify password.
     AuthResult loginOrRegister(const std::string& username, const std::string& password);

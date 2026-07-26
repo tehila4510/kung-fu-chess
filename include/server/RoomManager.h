@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+class Logger;
+
 struct OutboundMessage {
     ConnectionHdl hdl;
     std::string payload;
@@ -51,6 +53,7 @@ class RoomManager {
 
     ConnectionRegistry& registry_;
     UserService& users_;
+    Logger* logger_ = nullptr;
     MoveLogSubscriber moveLog_;
     SoundSubscriber sound_;
     std::map<int, std::unique_ptr<MatchRoom>> rooms_;
@@ -58,6 +61,8 @@ class RoomManager {
     std::unordered_map<std::string, WaitingRoom> waitingByCode_;
     std::unordered_map<std::string, int> liveCodeToMatchId_;
     std::unordered_map<int, std::string> matchIdToCode_;
+
+    void logInfo(const std::string& component, const std::string& message) const;
 
     void appendBroadcast(const MatchRoom& room, const std::string& payload,
                          std::vector<OutboundMessage>& out) const;
@@ -70,7 +75,7 @@ class RoomManager {
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,
                 std::ostream& moveLogOut, std::string soundsDir,
-                std::ostream& soundOut);
+                std::ostream& soundOut, Logger* logger = nullptr);
 
     std::vector<OutboundMessage> createMatch(ConnectionHdl white,
                                              ConnectionHdl black);

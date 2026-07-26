@@ -3,9 +3,11 @@
 #include "model/Board.h"
 #include "protocol/CommandParser.h"
 #include "rules/PieceRules.h"
+#include "util/Logger.h"
 
 #include <cctype>
 #include <iostream>
+#include <sstream>
 
 namespace client {
 namespace {
@@ -27,8 +29,9 @@ char tokenColor(const std::string& token) {
 
 }  // namespace
 
-RemoteBoardInput::RemoteBoardInput(WebSocketClient& client, RemoteStateSource& remote)
-    : client_(client), remote_(remote) {}
+RemoteBoardInput::RemoteBoardInput(WebSocketClient& client,
+                                   RemoteStateSource& remote, Logger* logger)
+    : client_(client), remote_(remote), logger_(logger) {}
 
 void RemoteBoardInput::clearSelection() {
     hasSelection_ = false;
@@ -125,7 +128,12 @@ void RemoteBoardInput::handleClick(const view::MouseClick& click,
     if (!cell) {
         if (!click.is_double && hasSelection_) {
             clearSelection();
-            std::cout << "Selection cleared (off board)\n";
+            if (logger_ != nullptr) {
+                logger_->log(LogLevel::Info, "Input",
+                             "Selection cleared (off board)");
+            } else {
+                std::cout << "Selection cleared (off board)\n";
+            }
         }
         return;
     }
@@ -139,11 +147,19 @@ void RemoteBoardInput::handleClick(const view::MouseClick& click,
             protocol::formatWireJump(wireColor(), *cell, rowCount());
         clearSelection();
         if (wire.empty()) {
-            std::cout << "Jump encoding failed\n";
+            if (logger_ != nullptr) {
+                logger_->log(LogLevel::Warn, "Input", "Jump encoding failed");
+            } else {
+                std::cout << "Jump encoding failed\n";
+            }
             return;
         }
         client_.send(wire);
-        std::cout << "Sent jump " << wire << '\n';
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "Input", "Sent jump " + wire);
+        } else {
+            std::cout << "Sent jump " << wire << '\n';
+        }
         return;
     }
 
@@ -157,22 +173,36 @@ void RemoteBoardInput::handleClick(const view::MouseClick& click,
         }
         selection_ = *cell;
         hasSelection_ = true;
-        std::cout << "Selected piece at (" << cell->row << ", " << cell->col
-                  << ")\n";
+        std::ostringstream oss;
+        oss << "Selected piece at (" << cell->row << ", " << cell->col << ")";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "Input", oss.str());
+        } else {
+            std::cout << oss.str() << '\n';
+        }
         return;
     }
 
     if (*cell == selection_) {
         clearSelection();
-        std::cout << "Selection cleared\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "Input", "Selection cleared");
+        } else {
+            std::cout << "Selection cleared\n";
+        }
         return;
     }
 
     if (isOwnPiece(*cell)) {
         selection_ = *cell;
         hasSelection_ = true;
-        std::cout << "Selected piece at (" << cell->row << ", " << cell->col
-                  << ")\n";
+        std::ostringstream oss;
+        oss << "Selected piece at (" << cell->row << ", " << cell->col << ")";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Info, "Input", oss.str());
+        } else {
+            std::cout << oss.str() << '\n';
+        }
         return;
     }
 
@@ -182,12 +212,20 @@ void RemoteBoardInput::handleClick(const view::MouseClick& click,
         protocol::formatWireMove(wireColor(), from, *cell, rows);
     clearSelection();
     if (wire.empty()) {
-        std::cout << "Move encoding failed\n";
+        if (logger_ != nullptr) {
+            logger_->log(LogLevel::Warn, "Input", "Move encoding failed");
+        } else {
+            std::cout << "Move encoding failed\n";
+        }
         return;
     }
 
     client_.send(wire);
-    std::cout << "Sent move " << wire << '\n';
+    if (logger_ != nullptr) {
+        logger_->log(LogLevel::Info, "Input", "Sent move " + wire);
+    } else {
+        std::cout << "Sent move " << wire << '\n';
+    }
 }
 
 }  // namespace client

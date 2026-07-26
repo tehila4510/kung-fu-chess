@@ -135,6 +135,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/realtime/RealTimeArbiter.cpp
         src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
+        src/util/Logger.cpp
     )
     target_include_directories(KungFuChessServer PRIVATE
         ${WEBSOCKETPP_DIR}
@@ -158,6 +159,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/test_main.cpp
         tests/MatchRoomSoftDisconnectTest.cpp
         tests/RoomManagerWaitingTest.cpp
+        tests/UserServiceAuthTest.cpp
+        tests/LoggerTest.cpp
         src/server/ConnectionRegistry.cpp
         src/server/RoomManager.cpp
         src/server/MatchRoom.cpp
@@ -186,6 +189,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/realtime/RealTimeArbiter.cpp
         src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
+        src/util/Logger.cpp
     )
     target_include_directories(KungFuChessServerTests PRIVATE
         ${WEBSOCKETPP_DIR}
@@ -268,6 +272,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/graphics/FileBoardSource.cpp
         src/graphics/FileConfigSource.cpp
         src/graphics/BoardLayoutLoader.cpp
+        src/util/Logger.cpp
         ${GRAPHICS_ENGINE_SOURCES}
     )
     target_include_directories(KungFuChessGraphics PRIVATE

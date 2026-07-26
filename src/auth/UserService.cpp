@@ -2,11 +2,14 @@
 
 #include "auth/Elo.h"
 #include "auth/PasswordHasher.h"
+#include "util/Logger.h"
 
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
-UserService::UserService(UserRepository& repo) : repo_(repo) {}
+UserService::UserService(UserRepository& repo, Logger* logger)
+    : repo_(repo), logger_(logger) {}
 
 AuthResult UserService::loginOrRegister(const std::string& username,
                                         const std::string& password) {
@@ -54,7 +57,13 @@ void UserService::applyGameResult(const std::string& whiteUser,
     repo_.setRating(whiteUser, newW);
     repo_.setRating(blackUser, newB);
 
-    std::cout << "ELO update: " << whiteUser << " " << ratingW << "->" << newW
-              << " | " << blackUser << " " << ratingB << "->" << newB
-              << " (winner " << winnerColor << ")\n";
+    std::ostringstream oss;
+    oss << "ELO update: " << whiteUser << " " << ratingW << "->" << newW
+        << " | " << blackUser << " " << ratingB << "->" << newB
+        << " (winner " << winnerColor << ")";
+    if (logger_ != nullptr) {
+        logger_->log(LogLevel::Info, "ELO", oss.str());
+    } else {
+        std::cout << oss.str() << '\n';
+    }
 }

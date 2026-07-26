@@ -14,6 +14,8 @@
 #include <thread>
 #include <vector>
 
+class Logger;
+
 namespace client {
 
 class WebSocketClient;
@@ -39,6 +41,7 @@ public:
                             std::uint16_t port, std::string password);
     // When set, deserialized state events are published for history/sound HUD.
     void setEventBus(EventBus* bus);
+    void setLogger(Logger* logger);
 
     void advance(int dtMs) override;
     GameSnapshot getSnapshot() const override;
@@ -70,6 +73,7 @@ private:
     InboundMessageQueue& inbound_;
     WebSocketClient* client_ = nullptr;
     EventBus* bus_ = nullptr;
+    Logger* logger_ = nullptr;
     std::string host_;
     std::uint16_t port_ = 0;
     std::string username_;

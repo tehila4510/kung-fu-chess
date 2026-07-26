@@ -15,6 +15,7 @@
 #include "input/Controller.h"
 #include "model/GameState.h"
 #include "model/Position.h"
+#include "util/Logger.h"
 #include "view/Img.h"
 
 #include <cstdint>
@@ -53,7 +54,8 @@ CliOptions parseArgs(int argc, char** argv) {
     return opts;
 }
 
-int runOffline(const graphics::BoardLayout& layout, view::Img background) {
+int runOffline(const graphics::BoardLayout& layout, view::Img background,
+               Logger& logger) {
     GameEngine engine;
     engine.setup(graphics::boardFromAssetLayout(layout));
 
@@ -80,37 +82,41 @@ int runOffline(const graphics::BoardLayout& layout, view::Img background) {
             }
             return snap.cells[static_cast<size_t>(at.row)]
                              [static_cast<size_t>(at.col)];
-        });
+        },
+        &logger);
 
     GraphicsApplication app(layout, std::move(background), frameSource, matchmaker,
-                            boardInput, sideEffects, &bus);
+                            boardInput, sideEffects, &bus, &logger);
     return app.run();
 }
 
 int runOnline(const graphics::BoardLayout& layout, view::Img background,
-              const CliOptions& opts) {
+              const CliOptions& opts, Logger& logger) {
     client::WebSocketClient client;
+    client.setLogger(&logger);
     const client::BootstrapResult auth =
         client::SessionBootstrap{}.run(client, opts.host, opts.port, std::cin,
-                                       std::cout);
+                                       std::cout, &logger);
     if (!auth.ok) {
-        std::cerr << "AUTH failed: " << auth.error << '\n';
+        logger.log(LogLevel::Error, "Auth", "AUTH failed: " + auth.error,
+                   std::cerr);
         return 1;
     }
 
     client::RemoteStateSource frameSource(client.inboundQueue());
     frameSource.setIdentity(auth.username, auth.rating);
     frameSource.configureReconnect(client, opts.host, opts.port, auth.password);
+    frameSource.setLogger(&logger);
     EventBus bus;
     frameSource.setEventBus(&bus);
     client::WsMatchmaker matchmaker(client, frameSource);
-    client::RemoteBoardInput boardInput(client, frameSource);
+    client::RemoteBoardInput boardInput(client, frameSource, &logger);
     graphics::NoOpFrameSideEffects sideEffects;
 
     // OpenCV window is created lazily on first showFrame inside run().
     // EventBus feeds MoveHistorySubscriber / SoundSubscriber from remote state events.
     GraphicsApplication app(layout, std::move(background), frameSource, matchmaker,
-                            boardInput, sideEffects, &bus);
+                            boardInput, sideEffects, &bus, &logger);
     return app.run();
 }
 
@@ -118,6 +124,7 @@ int runOnline(const graphics::BoardLayout& layout, view::Img background,
 
 int main(int argc, char** argv) {
     try {
+        Logger logger("logs/client.log");
         const CliOptions opts = parseArgs(argc, argv);
 
         const graphics::BoardLayout layout =
@@ -127,9 +134,9 @@ int main(int argc, char** argv) {
         background.read(graphics::AssetPaths::boardImage());
 
         if (opts.offline) {
-            return runOffline(layout, std::move(background));
+            return runOffline(layout, std::move(background), logger);
         }
-        return runOnline(layout, std::move(background), opts);
+        return runOnline(layout, std::move(background), opts, logger);
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << '\n';
         view::Img::destroyWindows();
