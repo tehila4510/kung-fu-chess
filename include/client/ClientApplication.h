@@ -1,5 +1,5 @@
-#ifndef GRAPHICS_APPLICATION_H
-#define GRAPHICS_APPLICATION_H
+#ifndef CLIENT_APPLICATION_H
+#define CLIENT_APPLICATION_H
 
 #include "bus/EventBus.h"
 #include "bus/MoveHistorySubscriber.h"
@@ -12,7 +12,9 @@
 #include "graphics/IFrameStateSource.h"
 #include "graphics/PieceVisual.h"
 #include "input/BoardMapper.h"
+#include "model/GameSnapshot.h"
 #include "model/Position.h"
+#include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 #include "view/Img.h"
 #include "view/Renderer.h"
@@ -25,20 +27,20 @@
 
 class Logger;
 
-class GraphicsApplication {
-public:
-    // bus may be null. When non-null, sound/history subscribe (offline local
-    // publish and/or online remote state events via RemoteStateSource).
-    GraphicsApplication(graphics::BoardLayout layout, view::Img background,
-                        graphics::IFrameStateSource& frameSource,
-                        client::IMatchmaker& matchmaker,
-                        graphics::IBoardInput& boardInput,
-                        graphics::IFrameSideEffects& sideEffects,
-                        EventBus* bus, Logger* logger = nullptr);
-    ~GraphicsApplication();
+namespace client {
 
-    GraphicsApplication(const GraphicsApplication&) = delete;
-    GraphicsApplication& operator=(const GraphicsApplication&) = delete;
+class ClientApplication {
+public:
+    // bus may be null. When non-null, sound/history subscribe from remote state events.
+    ClientApplication(graphics::BoardLayout layout, view::Img background,
+                      graphics::IFrameStateSource& frameSource,
+                      IMatchmaker& matchmaker, graphics::IBoardInput& boardInput,
+                      graphics::IFrameSideEffects& sideEffects, EventBus* bus,
+                      Logger* logger = nullptr);
+    ~ClientApplication();
+
+    ClientApplication(const ClientApplication&) = delete;
+    ClientApplication& operator=(const ClientApplication&) = delete;
 
     int run();
 
@@ -84,7 +86,7 @@ private:
     int leave_btn_y_ = 0;
 
     graphics::IFrameStateSource& frameSource_;
-    client::IMatchmaker& matchmaker_;
+    IMatchmaker& matchmaker_;
     graphics::IBoardInput& boardInput_;
     graphics::IFrameSideEffects& sideEffects_;
     EventBus* bus_ = nullptr;
@@ -99,5 +101,7 @@ private:
     SoundSubscriber sound_;
     MoveHistorySubscriber history_;
 };
+
+}  // namespace client
 
 #endif

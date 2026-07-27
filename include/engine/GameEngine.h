@@ -1,7 +1,7 @@
 #ifndef GAME_ENGINE_H
 #define GAME_ENGINE_H
 #include "model/Board.h"
-#include "model/GameState.h"
+#include "engine/GameState.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 #include "rules/RuleEngine.h"

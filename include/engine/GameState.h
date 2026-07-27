@@ -1,17 +1,13 @@
 #ifndef GAME_STATE_H
 #define GAME_STATE_H
-#include "model/Board.h"
-#include <vector>
-#include <string>
 
-struct GameSnapshot {
-    std::vector<std::vector<std::string>> cells;
-    bool gameOver = false;
-};
+#include "model/Board.h"
+#include "model/GameSnapshot.h"
 
 class GameState {
     Board board;
     bool gameOver = false;
+
 public:
     void initialize(Board initialBoard);
     Board& getBoard();
@@ -22,4 +18,5 @@ public:
     int columnCount() const;
     GameSnapshot createSnapshot() const;
 };
+
 #endif

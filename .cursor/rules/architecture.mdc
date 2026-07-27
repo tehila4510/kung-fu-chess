@@ -9,14 +9,14 @@ alwaysApply: true
 
 | Layer | Path | Responsibility |
 |-------|------|----------------|
-| Model | `model/` | Board grid, `Piece`, `Position`, `GameState` — data only, no I/O |
+| Model | `model/` | Board grid, `Piece`, `Position`, `GameSnapshot` DTO — data only, no I/O; `GameState` aggregate lives in `engine/` |
 | Rules | `rules/` | `IPieceRules` strategies, `RuleEngine` move validation |
 | Realtime | `realtime/` | `Motion`, `RealTimeArbiter` — timed movement and capture resolution |
 | Engine | `engine/` | `GameEngine` — orchestrates model + rules + realtime; no I/O |
 | I/O | `io/` | `BoardParser`, `BoardPrinter` — parse/serialize board text |
 | Input | `input/` | `Controller`, `BoardMapper` — map user events to engine calls |
-| Graphics | `graphics/` | `Animation`, `AnimationCache` (`AnimationSpec`), `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource`, `LocalEngineStateSource` — sprites/layout; frame state abstraction; depends on `Img` only for pixels |
-| Client | `client/` | `WebSocketClient`, `InboundMessageQueue`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` — graphics online path (shell AUTH, Play, seated moves); I/O on background thread |
+| Client | `client/` | `WebSocketClient`, `InboundMessageQueue`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker`, `ClientApplication` — online OpenCV client (shell AUTH, Play, seated moves); I/O on background thread |
+| Graphics | `graphics/` | `Animation`, `AnimationCache` (`AnimationSpec`), `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` — sprites/layout; depends on `Img` only for pixels |
 | View | `view/` | `Img` (OpenCV wrapper) + `Renderer` — composites sprites, optional White/Black history HUD + Play chrome, drives the window; never mutates `Board` |
 | Text tests | `texttests/` | `ScriptParser`, `ScriptRunner` — scripted stdin integration |
 | Bus | `bus/` | `EventBus` Observer pub/sub — score/log/sound/UI/rating events (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); `MoveHistorySubscriber` stores graphics side-panel lines + SCORE; `RatingSubscriber` updates ELO on `GameEnded`; `capturePoints()` for material; logic does not know subscribers |
@@ -24,7 +24,7 @@ alwaysApply: true
 | Auth | `auth/` | `AuthController` → `UserService` → `UserRepository` (SQLite); `PasswordHasher` (bcrypt), `Elo` — server-only |
 | Server | `server/` | `ConnectionRegistry` (client FSM) + `MatchCoordinator`/`MatchQueue` (ELO±100, 60s) + `RoomManager`/`MatchRoom` (waiting rooms by code + per-match `GameSession` + `RatingSubscriber` + spectator list) + thin `WebSocketServer` — AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM, multi-match, auto-tick; live-code JOIN → `Viewer` spectators |
 | Util | `util/` | Shared `Logger` (`LogLevel` Info/Warn/Error); appends to `logs/server.log` / `logs/client.log` and mirrors to console; Info-level `tee()` for MoveLog/Sound; `Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) for ops paths/ports and matchmaking/auth/ELO tunables from `.env` |
-| App | `App`, `GraphicsApplication`, `main`, `graphics_main`, `server_main` | Composition roots: console, graphics, WebSocket server |
+| App | `App`, `client::ClientApplication`, `main`, `client_main`, `server_main` | Composition roots: console, graphics client, WebSocket server |
 
 ## Environment config — prefer Env for similar settings
 
@@ -37,18 +37,17 @@ Dependencies point **inward only**. Outer layers may use inner; inner layers mus
 ```
 main/App → input/view/io → engine → rules/realtime → model
 server_main → server/protocol/bus/auth → engine → rules/realtime → model
-graphics_main → client(SessionBootstrap/WebSocket) + GraphicsApplication(IFrameStateSource/IMatchmaker) → graphics/view → engine (offline only)
+client_main → client(SessionBootstrap/WebSocket/ClientApplication) → graphics/view → protocol DTOs + RuleEngine (UX only; no GameEngine)
 ```
 
-The graphics stack sits on the view side and depends inward on `view/Img` only for pixels. Frame board/motion/rest state comes from an injected `IFrameStateSource` (`LocalEngineStateSource` offline, `RemoteStateSource` online). `GraphicsApplication` does not branch on online/offline.
+The graphics stack sits on the view side and depends inward on `view/Img` only for pixels. Frame board/motion/rest state comes from `RemoteStateSource` (server-authoritative JSON → DTOs). `KungFuChessGraphics.exe` does not link `GameEngine`.
 
 ```
-graphics_main → [shell AUTH] → GraphicsApplication → IFrameStateSource + IMatchmaker + graphics(PieceVisual) + view(Renderer/Img)
-offline: LocalEngineStateSource(GameEngine) + NoOpMatchmaker + Controller/bus helpers
-online:  RemoteStateSource(queue) + WsMatchmaker(WebSocketClient) + RemoteBoardInput(WebSocketClient)  // same WS after AUTH
+client_main → [shell AUTH] → client/ClientApplication → RemoteStateSource + WsMatchmaker + RemoteBoardInput + graphics(PieceVisual) + view(Renderer/Img)
+console (main): ScriptRunner → GameEngine (local authoritative play)
 ```
 
-`GraphicsApplication` builds a wider window (`White panel | board | Black panel`) via `Img::create`, offsets `BoardMapper` to the board rect, and feeds `Renderer::HistoryHud` each frame (move lines + SCORE). Online lobby shows Play chrome until seated remote `state` messages arrive.
+`client::ClientApplication` builds a wider window (`White panel | board | Black panel`) via `Img::create`, offsets `BoardMapper` to the board rect, and feeds `Renderer::HistoryHud` each frame (move lines + SCORE). Online lobby shows Play chrome until seated remote `state` messages arrive.
 
 `graphics/` and `Renderer` must never `#include <opencv2/...>`; all pixel work goes through the `Img` API.
 

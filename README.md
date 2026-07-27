@@ -10,12 +10,14 @@ C++17 real-time chess game with a console (scripted stdin) mode and an interacti
 ## Build & Run
 
 ```powershell
-.\build.bat              # build and run the console app
+.\build.bat              # build and run the console app (local/offline authoritative play)
 .\build.bat test         # engine + STL graphics helper tests
-.\build.bat graphics     # interactive board window (requires MSVC + OpenCV_451)
+.\build.bat graphics     # online OpenCV client only (no GameEngine; requires MSVC + OpenCV_451)
 .\build.bat graphics-test  # OpenCV graphics unit tests
 .\build.bat server       # WebSocket game server on port 9002 (see deps below)
 ```
+
+**Binaries:** `KungFuChess.exe` (console/stdin) owns the full `GameEngine`. `KungFuChessGraphics.exe` is online-only (WebSocket + remote state). `KungFuChessServer.exe` is the authoritative server. Shared logic: `protocol/` DTOs and `RuleEngine` (via `libkfc_rules.a` / CMake `kfc_rules`).
 
 Console app with input from a file:
 
@@ -110,10 +112,10 @@ include/
 ├── bus/         EventBus (Observer), GameEvent, subscribers
 ├── protocol/    Algebraic, CommandParser, StateSerializer (JSON)
 ├── server/      GameSession, WebSocketServer
+├── client/      WebSocketClient, RemoteStateSource, ClientApplication, …
 ├── App.h
-└── GraphicsApplication.h
 
-src/             mirrors include/ + main.cpp + graphics_main.cpp + server_main.cpp
+src/             mirrors include/ + main.cpp + client_main.cpp + server_main.cpp
 assets/          board.png (background), piece sprites, configs, board.csv
 third_party/     websocketpp, asio, nlohmann/json, sqlite, bcrypt (cloned/downloaded locally)
 tests/           unit tests
@@ -142,7 +144,7 @@ main/App → input/view/io → engine → rules/realtime → model
 Graphics stack:
 
 ```
-graphics_main → GraphicsApplication → engine/input + graphics + view(Renderer/Img)
+client_main → client/ClientApplication → RemoteStateSource + graphics + view(Renderer/Img)
 ```
 
 Server stack (reuses the same `GameEngine`; does not fork game logic):

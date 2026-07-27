@@ -35,7 +35,7 @@ alwaysApply: true
 - C++17, STL only for the engine, console app, and tests — no third-party deps there
 - Headers in `include/`, sources in `src/`
 - Build: `.\build.bat` builds and runs the app (`src\main.cpp` composition root); `.\build.bat test` builds and runs the engine test suite (includes STL graphics tests for board CSV / config / asset paths); `.\build.bat graphics-test` builds and runs OpenCV graphics unit tests; `.\build.bat server` builds the WebSocket server (requires `third_party/` deps — see README); `.\build.bat server-test` runs server-layer room/soft-disconnect tests
-- **Graphics only:** use the Qama Tech `Img` wrapper (`include/view/Img.h`, `src/view/Img.cpp`) from the course repo; OpenCV is allowed **only** inside that `Img` class (bundled `OpenCV_451` for `build.bat graphics` / `graphics-test`). No other graphics or rendering libraries (SDL, SFML, GLFW, etc.). Never `#include <opencv2/...>` outside `Img.h` / `Img.cpp` — all other graphics code (`graphics/`, `Renderer`, `GraphicsApplication`, `graphics_main`) goes through the `Img` API. `build.bat graphics` builds `src/graphics_main.cpp` (composition root: default online WebSocket + shell AUTH, or `--offline`) + `GraphicsApplication` (frame loop via injected `IFrameStateSource` / `IMatchmaker`, `PieceVisual` animations).
+- **Graphics only:** use the Qama Tech `Img` wrapper (`include/view/Img.h`, `src/view/Img.cpp`) from the course repo; OpenCV is allowed **only** inside that `Img` class (bundled `OpenCV_451` for `build.bat graphics` / `graphics-test`). No other graphics or rendering libraries (SDL, SFML, GLFW, etc.). Never `#include <opencv2/...>` outside `Img.h` / `Img.cpp` — all other graphics code (`graphics/`, `Renderer`, `client_main`) goes through the `Img` API. `build.bat graphics` builds `src/client_main.cpp` (online-only WebSocket client + shell AUTH) + `client/ClientApplication` (frame loop via injected `IFrameStateSource` / `IMatchmaker`). Local play uses `build.bat` → `KungFuChess.exe` (console), not the graphics binary.
 
 ## Language
 
@@ -46,14 +46,14 @@ alwaysApply: true
 
 ```
 include/
-├── model/       Board, Piece, Position, GameState
+├── model/       Board, Piece, Position, GameSnapshot (DTO)
 ├── rules/       IPieceRules strategies (one *Rules.{h,cpp} per piece), RuleEngine
 ├── realtime/    Motion, MotionView, Rest, RestView, RealTimeArbiter
-├── engine/      GameEngine
+├── engine/      GameEngine, GameState (aggregate)
 ├── io/          BoardParser, BoardPrinter (IBoardPrinter)
 ├── input/       Controller, BoardMapper
-├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource, LocalEngineStateSource
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker (graphics online path)
+├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication (online OpenCV client)
 ├── view/        Img (OpenCV wrapper), Renderer
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
@@ -62,7 +62,6 @@ include/
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
 ├── App.h        Composition root (console)
-└── GraphicsApplication.h  Interactive graphics frame loop (injected IFrameStateSource + IMatchmaker)
 ```
 
 > Legacy `Board.h`/`Board.cpp`, `Game.h`/`Game.cpp`, `MoveRules.h`/`MoveRules.cpp` are removed.
@@ -90,9 +89,9 @@ include/
 > auto-reconnects with retained shell AUTH credentials (`RemoteStateSource` `Reconnecting` phase).
 > Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends
 > `[timestamp] [LEVEL] [component] message` to `logs/server.log` (`WebSocketServer`) and
-> `logs/client.log` (`graphics_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
+> `logs/client.log` (`client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
 > Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) —
-> `server_main` / `graphics_main` load root `.env` (template: `.env.example`) for
+> `server_main` / `client_main` load root `.env` (template: `.env.example`) for
 > infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths /
 > `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` /
 > `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` /
@@ -128,7 +127,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` | Load/scale sprites, play named state animations, read asset layout — via `Img` only; frame state via `IFrameStateSource` |
 | Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` | Graphics online path: shell AUTH then Play; seated moves via wire `WMe2e4`; I/O thread + inbound queue; no OpenCV |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD + Play chrome over a wider window |
-| App | `App`, `GraphicsApplication`, `main`, `graphics_main`, `server_main` | Wire layers; console, graphics, and server entry points |
+| App | `App`, `client::ClientApplication`, `main`, `client_main`, `server_main` | Wire layers; console, graphics client, and server entry points |
 
 ### Patterns
 
@@ -196,7 +195,7 @@ Applies to: `model/`, `realtime/`, low-level helpers (`BoardMapper` constructor,
 | `Controller::click` / `jump` | unexpected error during input handling | `ClickResult` / `MoveResult` with `runtime_error` |
 | `BoardParser` | — | prefer `BoardParseStatus` enum; throw only for unreadable streams |
 | `ScriptRunner::run` | any uncaught `std::exception` | log once to `stderr`, print `ERROR RUNTIME_FAILURE` to stdout, return `false` |
-| `main` / `graphics_main` | startup or top-level failure | log once, non-zero exit |
+| `main` / `client_main` | startup or top-level failure | log once, non-zero exit |
 
 `GameEngine::wait` and `setup` **propagate** exceptions — `ScriptRunner` is the recovery boundary.
 

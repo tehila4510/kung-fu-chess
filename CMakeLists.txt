@@ -10,20 +10,64 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-include_directories(${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/tests)
+set(KFC_INCLUDE "${PROJECT_SOURCE_DIR}/include")
+set(JSON_DIR "${PROJECT_SOURCE_DIR}/third_party/json/single_include")
 
-# Legacy Board/Game/MoveRules sources have been removed. The engine layer
-# (model/rules/realtime/engine/io/input) backs both the app and the tests.
-set(ENGINE_SOURCES
+set(MODEL_CORE_SOURCES
     src/model/Cell.cpp
     src/model/Board.cpp
-    src/model/GameState.cpp
     src/model/Piece.cpp
     src/model/Position.cpp
+)
+set(GAMESTATE_SOURCES src/model/GameState.cpp)
+set(RULES_SOURCES
     src/rules/PieceRules.cpp
     src/rules/RuleEngine.cpp
-    src/realtime/RealTimeArbiter.cpp
-    src/engine/GameEngine.cpp
+)
+set(REALTIME_SOURCES src/realtime/RealTimeArbiter.cpp)
+set(ENGINE_CORE_SOURCES src/engine/GameEngine.cpp)
+set(PROTOCOL_COMMON_SOURCES
+    src/protocol/Algebraic.cpp
+    src/protocol/CommandParser.cpp
+)
+set(PROTOCOL_SERVER_SOURCES src/protocol/StateSerializer.cpp)
+set(PROTOCOL_CLIENT_SOURCES src/protocol/StateDeserializer.cpp)
+
+add_library(kfc_model STATIC ${MODEL_CORE_SOURCES})
+target_include_directories(kfc_model PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_gamestate STATIC ${GAMESTATE_SOURCES})
+target_link_libraries(kfc_gamestate PUBLIC kfc_model)
+target_include_directories(kfc_gamestate PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_rules STATIC ${RULES_SOURCES})
+target_link_libraries(kfc_rules PUBLIC kfc_model)
+target_include_directories(kfc_rules PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_realtime STATIC ${REALTIME_SOURCES})
+target_link_libraries(kfc_realtime PUBLIC kfc_model kfc_rules)
+target_include_directories(kfc_realtime PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_engine STATIC ${ENGINE_CORE_SOURCES})
+target_link_libraries(kfc_engine PUBLIC kfc_model kfc_gamestate kfc_rules kfc_realtime)
+target_include_directories(kfc_engine PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_protocol_common STATIC ${PROTOCOL_COMMON_SOURCES})
+target_link_libraries(kfc_protocol_common PUBLIC kfc_model)
+target_include_directories(kfc_protocol_common PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_protocol_server STATIC ${PROTOCOL_SERVER_SOURCES})
+target_link_libraries(kfc_protocol_server PUBLIC kfc_protocol_common kfc_engine)
+target_include_directories(kfc_protocol_server PUBLIC "${KFC_INCLUDE}")
+
+add_library(kfc_protocol_client STATIC ${PROTOCOL_CLIENT_SOURCES})
+target_link_libraries(kfc_protocol_client PUBLIC kfc_protocol_common kfc_model)
+target_include_directories(kfc_protocol_client PUBLIC "${KFC_INCLUDE}")
+if(EXISTS "${JSON_DIR}/nlohmann/json.hpp")
+    target_include_directories(kfc_protocol_client PRIVATE "${JSON_DIR}")
+endif()
+
+set(CONSOLE_IO_SOURCES
     src/io/BoardParser.cpp
     src/io/BoardPrinter.cpp
     src/input/BoardMapper.cpp
@@ -32,11 +76,12 @@ set(ENGINE_SOURCES
     src/texttests/ScriptRunner.cpp
 )
 
-# App executable: composition root in src/main.cpp wires the layers together.
 add_executable(KungFuChess
     src/main.cpp
-    ${ENGINE_SOURCES}
+    ${CONSOLE_IO_SOURCES}
 )
+target_link_libraries(KungFuChess PRIVATE kfc_engine)
+target_include_directories(KungFuChess PRIVATE "${KFC_INCLUDE}" "${PROJECT_SOURCE_DIR}/tests")
 
 set(GRAPHICS_STL_SOURCES
     src/graphics/AssetPaths.cpp
@@ -65,25 +110,26 @@ add_executable(KungFuChessEngineTests
     tests/MoveHistorySubscriberTest.cpp
     src/bus/GameEvent.cpp
     src/bus/MoveHistorySubscriber.cpp
-    src/protocol/Algebraic.cpp
-    src/protocol/CommandParser.cpp
     src/server/MatchQueue.cpp
     src/server/ConnectionRegistry.cpp
     src/server/MatchCoordinator.cpp
     src/util/Env.cpp
-    ${ENGINE_SOURCES}
+    ${CONSOLE_IO_SOURCES}
     ${GRAPHICS_STL_SOURCES}
 )
-
-# ConnectionRegistry uses websocketpp::connection_hdl (no socket I/O in tests).
+target_link_libraries(KungFuChessEngineTests PRIVATE
+    kfc_engine
+    kfc_protocol_common
+)
 target_include_directories(KungFuChessEngineTests PRIVATE
+    "${KFC_INCLUDE}"
+    "${PROJECT_SOURCE_DIR}/tests"
     "${PROJECT_SOURCE_DIR}/third_party/websocketpp"
 )
 
 enable_testing()
 add_test(NAME KungFuChessEngineTests COMMAND KungFuChessEngineTests)
 
-# --- WebSocket server (optional third_party deps) -----------------------------
 set(WEBSOCKETPP_DIR "${PROJECT_SOURCE_DIR}/third_party/websocketpp")
 set(ASIO_DIR "${PROJECT_SOURCE_DIR}/third_party/asio/asio/include")
 set(JSON_DIR "${PROJECT_SOURCE_DIR}/third_party/json/single_include")
@@ -126,23 +172,18 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
         src/auth/Elo.cpp
-        src/protocol/Algebraic.cpp
-        src/protocol/CommandParser.cpp
-        src/protocol/StateSerializer.cpp
-        src/model/Cell.cpp
-        src/model/Board.cpp
-        src/model/GameState.cpp
-        src/model/Piece.cpp
-        src/model/Position.cpp
-        src/rules/PieceRules.cpp
-        src/rules/RuleEngine.cpp
-        src/realtime/RealTimeArbiter.cpp
-        src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
     )
+    target_link_libraries(KungFuChessServer PRIVATE
+        kfc_engine
+        kfc_protocol_server
+        sqlite3_amalgamation
+        bcrypt_vendored
+    )
     target_include_directories(KungFuChessServer PRIVATE
+        "${KFC_INCLUDE}"
         ${WEBSOCKETPP_DIR}
         ${ASIO_DIR}
         ${JSON_DIR}
@@ -155,7 +196,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         _WEBSOCKETPP_CPP11_THREAD_
         _WIN32_WINNT=0x0601
     )
-    target_link_libraries(KungFuChessServer PRIVATE sqlite3_amalgamation bcrypt_vendored)
     if(WIN32)
         target_link_libraries(KungFuChessServer PRIVATE ws2_32 wsock32 winmm advapi32)
     endif()
@@ -187,19 +227,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
         src/auth/Elo.cpp
-        src/protocol/Algebraic.cpp
-        src/protocol/CommandParser.cpp
-        src/protocol/StateSerializer.cpp
-        src/protocol/StateDeserializer.cpp
-        src/model/Cell.cpp
-        src/model/Board.cpp
-        src/model/GameState.cpp
-        src/model/Piece.cpp
-        src/model/Position.cpp
-        src/rules/PieceRules.cpp
-        src/rules/RuleEngine.cpp
-        src/realtime/RealTimeArbiter.cpp
-        src/engine/GameEngine.cpp
         src/io/BoardParser.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
@@ -207,7 +234,16 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/client/RemoteStateSource.cpp
         src/client/WebSocketClient.cpp
     )
+    target_link_libraries(KungFuChessServerTests PRIVATE
+        kfc_engine
+        kfc_protocol_server
+        kfc_protocol_client
+        sqlite3_amalgamation
+        bcrypt_vendored
+    )
     target_include_directories(KungFuChessServerTests PRIVATE
+        "${KFC_INCLUDE}"
+        "${PROJECT_SOURCE_DIR}/tests"
         ${WEBSOCKETPP_DIR}
         ${ASIO_DIR}
         ${JSON_DIR}
@@ -221,7 +257,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         _WIN32_WINNT=0x0601
         KUNGFU_SERVER_TEST
     )
-    target_link_libraries(KungFuChessServerTests PRIVATE sqlite3_amalgamation bcrypt_vendored)
     if(WIN32)
         target_link_libraries(KungFuChessServerTests PRIVATE ws2_32 wsock32 winmm advapi32)
     endif()
@@ -230,54 +265,12 @@ else()
     message(STATUS "Server third_party deps missing - skipping KungFuChessServer (see README)")
 endif()
 
-# --- Graphics target (OpenCV) -------------------------------------------------
-# This is the ONLY target that depends on OpenCV. It must be built with MSVC,
-# because the bundled OpenCV_451 (opencv_world451.lib/.dll) is an MSVC build and
-# cannot be linked by MinGW g++. The console app + tests above stay STL-only and
-# are still built by build.bat (MinGW). Configure with, e.g.:
-#   cmake -S . -B build-msvc -G "Visual Studio 17 2022" -A x64
-#   cmake --build build-msvc --config Debug
-#
-# Place the downloaded OpenCV_451 folder at ${OPENCV_DIR} (see cpp/README of the
-# CTD26 starter). The target is skipped automatically if it is not present.
 set(OPENCV_DIR "${PROJECT_SOURCE_DIR}/OpenCV_451" CACHE PATH "Bundled OpenCV root")
 
 if(EXISTS "${OPENCV_DIR}/include")
-    set(GRAPHICS_ENGINE_SOURCES
-        src/model/Cell.cpp
-        src/model/Board.cpp
-        src/model/GameState.cpp
-        src/model/Piece.cpp
-        src/model/Position.cpp
-        src/rules/PieceRules.cpp
-        src/rules/RuleEngine.cpp
-        src/realtime/RealTimeArbiter.cpp
-        src/engine/GameEngine.cpp
-        src/input/BoardMapper.cpp
-        src/input/Controller.cpp
-        src/bus/EventBus.cpp
-        src/bus/GameEvent.cpp
-        src/bus/SoundSubscriber.cpp
-        src/bus/MoveHistorySubscriber.cpp
-        src/protocol/Algebraic.cpp
-        src/protocol/CommandParser.cpp
-        src/protocol/StateDeserializer.cpp
-        src/client/InboundMessageQueue.cpp
-        src/client/WebSocketClient.cpp
-        src/client/SessionBootstrap.cpp
-        src/client/RemoteStateSource.cpp
-        src/client/RemoteBoardInput.cpp
-        src/client/IMatchmaker.cpp
-        src/client/RoomDialog.cpp
-        src/client/InternalErrorDialog.cpp
-        src/client/ResignConfirmDialog.cpp
-        src/graphics/LocalEngineStateSource.cpp
-        src/graphics/IBoardInput.cpp
-        src/graphics/IFrameSideEffects.cpp
-    )
-    add_executable(KungFuChessGraphics
-        src/graphics_main.cpp
-        src/GraphicsApplication.cpp
+    set(GRAPHICS_CLIENT_CORE_SOURCES
+        src/client_main.cpp
+        src/client/ClientApplication.cpp
         src/view/Img.cpp
         src/view/Renderer.cpp
         src/graphics/Animation.cpp
@@ -291,11 +284,34 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/graphics/FileBoardSource.cpp
         src/graphics/FileConfigSource.cpp
         src/graphics/BoardLayoutLoader.cpp
+        src/graphics/IBoardInput.cpp
+        src/graphics/IFrameSideEffects.cpp
+        src/input/BoardMapper.cpp
+        src/client/InboundMessageQueue.cpp
+        src/client/WebSocketClient.cpp
+        src/client/SessionBootstrap.cpp
+        src/client/RemoteStateSource.cpp
+        src/client/RemoteBoardInput.cpp
+        src/client/IMatchmaker.cpp
+        src/client/RoomDialog.cpp
+        src/client/InternalErrorDialog.cpp
+        src/client/ResignConfirmDialog.cpp
+        src/bus/EventBus.cpp
+        src/bus/GameEvent.cpp
+        src/bus/SoundSubscriber.cpp
+        src/bus/MoveHistorySubscriber.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
-        ${GRAPHICS_ENGINE_SOURCES}
+    )
+
+    add_executable(KungFuChessGraphics ${GRAPHICS_CLIENT_CORE_SOURCES})
+    target_link_libraries(KungFuChessGraphics PRIVATE
+        kfc_rules
+        kfc_protocol_common
+        kfc_protocol_client
     )
     target_include_directories(KungFuChessGraphics PRIVATE
+        "${KFC_INCLUDE}"
         "${OPENCV_DIR}/include"
         "${WEBSOCKETPP_DIR}"
         "${ASIO_DIR}"
@@ -321,7 +337,7 @@ if(EXISTS "${OPENCV_DIR}/include")
                 "$<TARGET_FILE_DIR:KungFuChessGraphics>")
     endif()
 
-    add_executable(KungFuChessGraphicsTests
+    set(GRAPHICS_TEST_SOURCES
         tests/test_main.cpp
         tests/GraphicsAnimationTest.cpp
         tests/GraphicsAnimationCacheTest.cpp
@@ -342,11 +358,20 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/graphics/FileBoardSource.cpp
         src/graphics/FileConfigSource.cpp
         src/graphics/BoardLayoutLoader.cpp
-        ${GRAPHICS_ENGINE_SOURCES}
+        src/graphics/GraphicsConfigLoader.cpp
+        ${MODEL_CORE_SOURCES}
+        ${RULES_SOURCES}
+        src/input/BoardMapper.cpp
     )
-    target_include_directories(KungFuChessGraphicsTests PRIVATE "${OPENCV_DIR}/include")
+    add_executable(KungFuChessGraphicsTests ${GRAPHICS_TEST_SOURCES})
+    target_include_directories(KungFuChessGraphicsTests PRIVATE
+        "${KFC_INCLUDE}"
+        "${PROJECT_SOURCE_DIR}/tests"
+        "${OPENCV_DIR}/include"
+    )
     target_link_directories(KungFuChessGraphicsTests PRIVATE "${OPENCV_DIR}/bin")
     target_link_libraries(KungFuChessGraphicsTests
+        kfc_rules
         $<$<CONFIG:Debug>:${OPENCV_DIR}/bin/opencv_world451d.lib>
         $<$<NOT:$<CONFIG:Debug>>:${OPENCV_DIR}/bin/opencv_world451.lib>
     )

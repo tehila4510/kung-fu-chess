@@ -2,7 +2,7 @@
 #define PROTOCOL_STATE_DESERIALIZER_H
 
 #include "bus/GameEvent.h"
-#include "model/GameState.h"
+#include "model/GameSnapshot.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 

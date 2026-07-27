@@ -1,4 +1,4 @@
-#include "GraphicsApplication.h"
+#include "client/ClientApplication.h"
 
 #include "bus/GameEvent.h"
 #include "client/RoomDialog.h"
@@ -100,15 +100,15 @@ std::vector<std::string> formatHistoryLines(
 
 }  // namespace
 
-const std::string GraphicsApplication::kWindowName = "Kung Fu Chess";
+const std::string client::ClientApplication::kWindowName = "Kung Fu Chess";
 
-GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
-                                         view::Img background,
-                                         graphics::IFrameStateSource& frameSource,
-                                         client::IMatchmaker& matchmaker,
-                                         graphics::IBoardInput& boardInput,
-                                         graphics::IFrameSideEffects& sideEffects,
-                                         EventBus* bus, Logger* logger)
+client::ClientApplication::ClientApplication(graphics::BoardLayout layout,
+                                             view::Img background,
+                                             graphics::IFrameStateSource& frameSource,
+                                             IMatchmaker& matchmaker,
+                                             graphics::IBoardInput& boardInput,
+                                             graphics::IFrameSideEffects& sideEffects,
+                                             EventBus* bus, Logger* logger)
     : layout_(std::move(layout)),
       cell_w_(requirePositiveCellExtent(background.width(), layout_.cols, "column")),
       cell_h_(requirePositiveCellExtent(background.height(), layout_.rows, "row")),
@@ -143,14 +143,14 @@ GraphicsApplication::GraphicsApplication(graphics::BoardLayout layout,
     }
 }
 
-GraphicsApplication::~GraphicsApplication() {
+client::ClientApplication::~ClientApplication() {
     if (bus_ != nullptr) {
         bus_->unsubscribe(&history_);
         bus_->unsubscribe(&sound_);
     }
 }
 
-void GraphicsApplication::publish(const GameEvent& event) {
+void client::ClientApplication::publish(const GameEvent& event) {
     if (bus_ == nullptr) {
         return;
     }
@@ -159,7 +159,7 @@ void GraphicsApplication::publish(const GameEvent& event) {
     bus_->publish(stamped);
 }
 
-std::string GraphicsApplication::pieceAt(const Position& at) const {
+std::string client::ClientApplication::pieceAt(const Position& at) const {
     const GameSnapshot snap = frameSource_.getSnapshot();
     if (at.row < 0 || at.col < 0 ||
         at.row >= static_cast<int>(snap.cells.size()) ||
@@ -169,30 +169,30 @@ std::string GraphicsApplication::pieceAt(const Position& at) const {
     return snap.cells[static_cast<size_t>(at.row)][static_cast<size_t>(at.col)];
 }
 
-bool GraphicsApplication::hitPlayButton(int x, int y) const {
+bool client::ClientApplication::hitPlayButton(int x, int y) const {
     return matchmaker_.isPlayVisible() && x >= play_btn_x_ &&
            x < play_btn_x_ + kPlayButtonW && y >= play_btn_y_ &&
            y < play_btn_y_ + kPlayButtonH;
 }
 
-bool GraphicsApplication::hitRoomButton(int x, int y) const {
+bool client::ClientApplication::hitRoomButton(int x, int y) const {
     return matchmaker_.isRoomEntryVisible() && x >= room_btn_x_ &&
            x < room_btn_x_ + kRoomButtonW && y >= room_btn_y_ &&
            y < room_btn_y_ + kRoomButtonH;
 }
 
-bool GraphicsApplication::hitLeaveButton(int x, int y) const {
+bool client::ClientApplication::hitLeaveButton(int x, int y) const {
     return matchmaker_.isLeaveRoomVisible() && x >= leave_btn_x_ &&
            x < leave_btn_x_ + kLeaveButtonW && y >= leave_btn_y_ &&
            y < leave_btn_y_ + kLeaveButtonH;
 }
 
-void GraphicsApplication::openRoomDialog() {
-    const client::RoomDialogResult result = client::showRoomDialog();
-    if (result.action == client::RoomDialogAction::Cancel) {
+void client::ClientApplication::openRoomDialog() {
+    const RoomDialogResult result = showRoomDialog();
+    if (result.action == RoomDialogAction::Cancel) {
         return;
     }
-    if (result.action == client::RoomDialogAction::Create) {
+    if (result.action == RoomDialogAction::Create) {
         matchmaker_.requestCreateRoom(result.code);
         if (logger_ != nullptr) {
             logger_->log(LogLevel::Info, "UI", "Create room requested.");
@@ -201,7 +201,7 @@ void GraphicsApplication::openRoomDialog() {
         }
         return;
     }
-    if (result.action == client::RoomDialogAction::Join) {
+    if (result.action == RoomDialogAction::Join) {
         matchmaker_.requestJoinRoom(result.code);
         if (logger_ != nullptr) {
             logger_->log(LogLevel::Info, "UI", "Join room requested.");
@@ -211,7 +211,7 @@ void GraphicsApplication::openRoomDialog() {
     }
 }
 
-int GraphicsApplication::run() {
+int client::ClientApplication::run() {
     auto uiLog = [this](const std::string& message) {
         if (logger_ != nullptr) {
             logger_->log(LogLevel::Info, "UI", message);
@@ -309,7 +309,7 @@ int GraphicsApplication::run() {
     return 0;
 }
 
-void GraphicsApplication::handleMouseClick(
+void client::ClientApplication::handleMouseClick(
     const std::optional<view::MouseClick>& click) {
     if (!click.has_value()) {
         return;
@@ -341,7 +341,7 @@ void GraphicsApplication::handleMouseClick(
     boardInput_.handleClick(*click, mapper_);
 }
 
-void GraphicsApplication::pruneStaleVisuals(
+void client::ClientApplication::pruneStaleVisuals(
     const GameSnapshot& snapshot, const std::vector<MotionView>& motions) {
     std::set<Position> motion_sources;
     for (const MotionView& motion : motions) {
@@ -373,8 +373,8 @@ void GraphicsApplication::pruneStaleVisuals(
     }
 }
 
-graphics::PieceVisual& GraphicsApplication::ensureVisual(const Position& cell,
-                                                         const std::string& token) {
+graphics::PieceVisual& client::ClientApplication::ensureVisual(
+    const Position& cell, const std::string& token) {
     const auto it = visuals_.find(cell);
     if (it != visuals_.end() && it->second.token == token) {
         return it->second;
@@ -387,7 +387,7 @@ graphics::PieceVisual& GraphicsApplication::ensureVisual(const Position& cell,
         .first->second;
 }
 
-std::vector<view::PlacedSprite> GraphicsApplication::buildSprites(
+std::vector<view::PlacedSprite> client::ClientApplication::buildSprites(
     double dt_seconds) {
     const GameSnapshot snapshot = frameSource_.getSnapshot();
     const std::vector<MotionView> motions = frameSource_.activeMotions();
@@ -479,7 +479,7 @@ std::vector<view::PlacedSprite> GraphicsApplication::buildSprites(
     return sprites;
 }
 
-std::vector<view::CellOverlay> GraphicsApplication::buildRestOverlays(
+std::vector<view::CellOverlay> client::ClientApplication::buildRestOverlays(
     const std::vector<RestView>& rests) const {
     std::vector<view::CellOverlay> overlays;
     overlays.reserve(rests.size());
@@ -499,7 +499,7 @@ std::vector<view::CellOverlay> GraphicsApplication::buildRestOverlays(
     return overlays;
 }
 
-std::vector<view::CellOverlay> GraphicsApplication::buildLegalMoveOverlays(
+std::vector<view::CellOverlay> client::ClientApplication::buildLegalMoveOverlays(
     const GameSnapshot& snapshot, const std::vector<MotionView>& motions) const {
     std::vector<view::CellOverlay> overlays;
     if (!boardInput_.hasActiveSelection()) {

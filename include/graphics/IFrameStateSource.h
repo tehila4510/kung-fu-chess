@@ -1,7 +1,7 @@
 #ifndef IFRAME_STATE_SOURCE_H
 #define IFRAME_STATE_SOURCE_H
 
-#include "model/GameState.h"
+#include "model/GameSnapshot.h"
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 
@@ -10,13 +10,12 @@
 namespace graphics {
 
 // Read-only frame state for the graphics loop. Implementations are selected once
-// at composition time (local engine vs remote cache).
+// at composition time (remote cache for online client).
 class IFrameStateSource {
 public:
     virtual ~IFrameStateSource() = default;
 
-    // Called once per render frame. Local advances the engine clock; remote drains
-    // the inbound WebSocket queue and refreshes cached DTOs.
+    // Called once per render frame. Remote drains the inbound WebSocket queue.
     virtual void advance(int dtMs) = 0;
 
     virtual GameSnapshot getSnapshot() const = 0;

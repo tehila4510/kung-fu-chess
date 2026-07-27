@@ -9,15 +9,15 @@ C++17 console game that reads board setup and commands from stdin.
 
 ```
 include/
-├── model/       Board, Piece, Position, GameState
+├── model/       Board, Piece, Position, GameSnapshot (DTO); GameState class in engine/
 ├── rules/       IPieceRules strategies (one *Rules.{h,cpp} per piece), RuleEngine
 ├── realtime/    Motion, MotionView, Rest, RestView, RealTimeArbiter
-├── engine/      GameEngine
+├── engine/      GameEngine, GameState (aggregate)
 ├── io/          BoardParser, BoardPrinter (IBoardPrinter)
 ├── input/       Controller, BoardMapper
-├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource, LocalEngineStateSource
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker
+├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource
 ├── view/        Img (OpenCV wrapper), Renderer
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
 ├── auth/        AuthController → UserService → UserRepository; PasswordHasher (bcrypt), Elo
@@ -25,9 +25,8 @@ include/
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
 ├── App.h        Composition root (console)
-└── GraphicsApplication.h  Interactive graphics frame loop (injected IFrameStateSource + IMatchmaker)
 
-src/             mirrors include/ paths + main.cpp + graphics_main.cpp + GraphicsApplication.cpp + server_main.cpp
+src/             mirrors include/ paths + main.cpp + client_main.cpp + server_main.cpp
 third_party/     websocketpp, asio, nlohmann/json, sqlite, bcrypt (see README)
 build.bat        primary Windows build script
 CMakeLists.txt   optional CMake build
@@ -51,10 +50,10 @@ CMakeLists.txt   optional CMake build
 > Users/ratings in SQLite via `AuthController` → `UserService` → `UserRepository`;
 > per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
-> Graphics online path: `graphics_main` defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap` before any OpenCV window, then `RemoteStateSource` + Play button + `RemoteBoardInput` for seated moves (`WMe2e4`). Pass `--offline` for local `GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` reads frame state only through `IFrameStateSource` (no online/offline branching).
+> Graphics online path: `client_main` (online-only client; no `GameEngine`) defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap`, then `RemoteStateSource` + Play + `RemoteBoardInput` for seated moves (`WMe2e4`). Local/offline play uses `KungFuChess.exe` (console stdin + full engine). `RuleEngine` is shared via `libkfc_rules` (same source, linked per target).
 > Seated disconnect: server keeps the seat for 20s; opponent sees countdown and the match freezes (`awaiting_reconnect`). Same-username re-AUTH rebinds the seat; timeout auto-resigns via `GameEnded(disconnect_timeout)` (ELO). Graphics auto-reconnects with retained credentials (`Reconnecting` phase); Play is only for fresh matchmaking.
-> Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends `[timestamp] [LEVEL] [component] message` to `logs/server.log` (owned by `WebSocketServer`) and `logs/client.log` (owned by `graphics_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
-> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) — `server_main` / `graphics_main` load root `.env` (template: `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths / `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
+> Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends `[timestamp] [LEVEL] [component] message` to `logs/server.log` (owned by `WebSocketServer`) and `logs/client.log` (owned by `client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
+> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) — `server_main` / `client_main` load root `.env` (template: `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths / `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
 > **Convention:** In similar cases (ports, paths, timeouts, auth/ELO knobs), **use Env** — do not add bare hardcoded `constexpr` for ops/tunables; keep `kDefault*` fallbacks and update `.env.example`. Game rules, UI layout, and protocol tokens stay `constexpr`.
 
 ## Build & verify
@@ -68,11 +67,9 @@ CMakeLists.txt   optional CMake build
 .\build.bat server-test # server-layer unit tests (rooms, soft-disconnect; needs third_party)
 ```
 
-`build.bat graphics` builds `src/graphics_main.cpp` — composition root that either connects online
-(default `ws://127.0.0.1:9002`, shell AUTH, then Play / remote state) or runs `--offline` with a local
-`GameEngine` via `LocalEngineStateSource`. `GraphicsApplication` owns the frame loop and reads
-board/motions/rests only through injected `IFrameStateSource`. The window closes on ESC/Q or when
-the user closes it.
+`build.bat graphics` builds `src/client_main.cpp` — **online-only** OpenCV client (`RemoteStateSource`, no `GameEngine`).
+`build.bat` (default) builds `KungFuChess.exe` — console stdin composition root with full `GameEngine`.
+`client::ClientApplication` reads board/motion/rest state only through injected `IFrameStateSource`.
 
 `build.bat test` also covers OpenCV-free graphics helpers (`BoardLayout`, `FileConfigSource`,
 `AssetPaths`). `build.bat graphics-test` builds `KungFuChessGraphicsTests.exe` with MSVC + OpenCV
@@ -114,7 +111,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD — never mutate `Board` |
 | Text tests | `ScriptParser`, `ScriptRunner` | Scripted stdin integration |
-| App | `App`, `GraphicsApplication`, `main`, `graphics_main`, `server_main` | Wire layers; console, graphics, and server entry points |
+| App | `App`, `client::ClientApplication`, `main`, `client_main`, `server_main` | Wire layers; console, graphics client, and server entry points |
 
 ### Cross-boundary DTOs
 
@@ -195,7 +192,7 @@ Applies to: `model/`, `realtime/`, low-level helpers (`BoardMapper` constructor,
 | `Controller::click` / `jump` | unexpected error during input handling | `ClickResult` / `MoveResult` with `runtime_error` |
 | `BoardParser` | — | prefer `BoardParseStatus` enum; throw only for unreadable streams |
 | `ScriptRunner::run` | any uncaught `std::exception` | log once to `stderr`, print `ERROR RUNTIME_FAILURE` to stdout, return `false` |
-| `main` / `graphics_main` | startup or top-level failure | log once, non-zero exit |
+| `main` / `client_main` | startup or top-level failure | log once, non-zero exit |
 
 `GameEngine::wait` and `setup` **propagate** exceptions — `ScriptRunner` is the recovery boundary.
 

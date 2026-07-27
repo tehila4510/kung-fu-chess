@@ -1,4 +1,4 @@
-#include "model/GameState.h"
+#include "engine/GameState.h"
 
 #include <stdexcept>
 

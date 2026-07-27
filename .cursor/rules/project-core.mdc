@@ -44,7 +44,7 @@ alwaysApply: true
 | Matchmaking / reconnect / auth timeouts | UI layout sizes and button geometry |
 | Bcrypt work factor, ELO K / window / initial rating | Protocol tokens, animation state names, piece kinds |
 
-Pattern: keep `kDefault*` (or equivalent) as the fallback constant; expose a static accessor or call `envOr*` at the use site in `.cpp`. Composition roots (`server_main`, `graphics_main`) call `loadDotEnv()` once before reading env.
+Pattern: keep `kDefault*` (or equivalent) as the fallback constant; expose a static accessor or call `envOr*` at the use site in `.cpp`. Composition roots (`server_main`, `client_main`) call `loadDotEnv()` once before reading env.
 
 ## Constraints
 
@@ -60,7 +60,7 @@ Pattern: keep `kDefault*` (or equivalent) as the fallback constant; expose a sta
 Follow **throw up, catch at boundaries** (full policy in `agents.mdc`):
 
 - **Model / realtime / low-level view:** defensive checks + `throw` from `<stdexcept>`; no try-catch, no logging
-- **No log-and-rethrow** at intermediate layers — one log at `ScriptRunner` / `main` / `graphics_main`
+- **No log-and-rethrow** at intermediate layers — one log at `ScriptRunner` / `main` / `client_main`
 - **Rules / engine / input:** catch only to translate into `MoveValidation`, `MoveResult`, or `ClickResult`
 - **I/O parse errors:** use `BoardParseStatus` / stdout protocol codes — not exceptions — for expected user input errors
 - **Skip try-catch** on `toString()`, basic arithmetic, and trivial getters

@@ -1,4 +1,4 @@
-#include "GraphicsApplication.h"
+#include "client/ClientApplication.h"
 #include "bus/EventBus.h"
 #include "bus/GameEvent.h"
 #include "client/IMatchmaker.h"
@@ -6,15 +6,9 @@
 #include "client/RemoteStateSource.h"
 #include "client/SessionBootstrap.h"
 #include "client/WebSocketClient.h"
-#include "engine/GameEngine.h"
 #include "graphics/AssetPaths.h"
 #include "graphics/BoardLayoutLoader.h"
-#include "graphics/IBoardInput.h"
 #include "graphics/IFrameSideEffects.h"
-#include "graphics/LocalEngineStateSource.h"
-#include "input/Controller.h"
-#include "model/GameState.h"
-#include "model/Position.h"
 #include "util/Env.h"
 #include "util/Logger.h"
 #include "view/Img.h"
@@ -27,7 +21,6 @@
 namespace {
 
 struct CliOptions {
-    bool offline = false;
     std::string host;
     std::uint16_t port = 0;
 };
@@ -38,57 +31,23 @@ CliOptions parseArgs(int argc, char** argv) {
     opts.port = envOrUint16("WS_PORT", 9002);
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--offline") {
-            opts.offline = true;
-        } else if (arg == "--host" && i + 1 < argc) {
+        if (arg == "--host" && i + 1 < argc) {
             opts.host = argv[++i];
         } else if (arg == "--port" && i + 1 < argc) {
             opts.port = static_cast<std::uint16_t>(std::stoi(argv[++i]));
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "Usage: KungFuChessGraphics [--offline] [--host H] [--port P]\n"
-                      << "  Default: online ws://WS_HOST:WS_PORT from .env "
+            std::cout << "Usage: KungFuChessGraphics [--host H] [--port P]\n"
+                      << "  Online client: ws://WS_HOST:WS_PORT from .env "
                          "(fallback 127.0.0.1:9002)\n"
-                      << "  --offline  local GameEngine, no server\n";
+                      << "  Local play: use KungFuChess.exe (console stdin mode)\n";
             std::exit(0);
+        } else {
+            std::cerr << "Unknown argument: " << arg << '\n'
+                      << "Local offline play uses KungFuChess.exe, not this binary.\n";
+            std::exit(1);
         }
     }
     return opts;
-}
-
-int runOffline(const graphics::BoardLayout& layout, view::Img background,
-               Logger& logger) {
-    GameEngine engine;
-    engine.setup(graphics::boardFromAssetLayout(layout));
-
-    graphics::LocalEngineStateSource frameSource(engine);
-    client::NoOpMatchmaker matchmaker;
-    EventBus bus;
-    Controller controller(engine);
-    graphics::LocalFrameSideEffects sideEffects(engine, bus);
-
-    graphics::LocalBoardInput boardInput(
-        controller, engine,
-        [&](const GameEvent& event) {
-            GameEvent stamped = event;
-            stamped.timeMs = engine.elapsedMs();
-            bus.publish(stamped);
-        },
-        [&](const Position& at) -> std::string {
-            const GameSnapshot snap = engine.snapshot();
-            if (at.row < 0 || at.col < 0 ||
-                at.row >= static_cast<int>(snap.cells.size()) ||
-                at.col >=
-                    static_cast<int>(snap.cells[static_cast<size_t>(at.row)].size())) {
-                return ".";
-            }
-            return snap.cells[static_cast<size_t>(at.row)]
-                             [static_cast<size_t>(at.col)];
-        },
-        &logger);
-
-    GraphicsApplication app(layout, std::move(background), frameSource, matchmaker,
-                            boardInput, sideEffects, &bus, &logger);
-    return app.run();
 }
 
 int runOnline(const graphics::BoardLayout& layout, view::Img background,
@@ -114,10 +73,9 @@ int runOnline(const graphics::BoardLayout& layout, view::Img background,
     client::RemoteBoardInput boardInput(client, frameSource, &logger);
     graphics::NoOpFrameSideEffects sideEffects;
 
-    // OpenCV window is created lazily on first showFrame inside run().
-    // EventBus feeds MoveHistorySubscriber / SoundSubscriber from remote state events.
-    GraphicsApplication app(layout, std::move(background), frameSource, matchmaker,
-                            boardInput, sideEffects, &bus, &logger);
+    client::ClientApplication app(layout, std::move(background), frameSource,
+                                  matchmaker, boardInput, sideEffects, &bus,
+                                  &logger);
     return app.run();
 }
 
@@ -135,9 +93,6 @@ int main(int argc, char** argv) {
         view::Img background;
         background.read(graphics::AssetPaths::boardImage());
 
-        if (opts.offline) {
-            return runOffline(layout, std::move(background), logger);
-        }
         return runOnline(layout, std::move(background), opts, logger);
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << '\n';
