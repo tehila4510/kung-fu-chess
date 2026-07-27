@@ -2,6 +2,7 @@
 #define PROTOCOL_COMMAND_PARSER_H
 
 #include "model/Position.h"
+#include "realtime/RealTimeArbiter.h"
 
 #include <optional>
 #include <string>
@@ -29,6 +30,11 @@ struct ParseCommandResult {
     std::string error;
     WireCommand command;
 };
+
+// Max meaningful single-step simulation on 8x8:
+// max Chebyshev travel (7 cells * 1000ms/cell) + longest rest.
+static constexpr int kMaxWireWaitMs =
+    7 * 1000 + RealTimeArbiter::kLongRestMs;  // = 9500
 
 // Client -> server plain text: WMe2e4, WJe2, WAIT 100, STATE
 ParseCommandResult parseWireCommand(const std::string& line, int rowCount,

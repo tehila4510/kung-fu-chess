@@ -46,9 +46,14 @@ struct WaitingRoom {
     std::string whiteUsername;
 };
 
+// Test-only peer: force  without a full king-capture sequence.
+struct RoomManagerTestPeer;
+
 // Owns live MatchRooms + waiting rooms + shared move/sound subscribers.
 // Never sends on the wire.
 class RoomManager {
+    friend struct RoomManagerTestPeer;
+
     using TimePoint = MatchRoom::TimePoint;
 
     ConnectionRegistry& registry_;
@@ -70,6 +75,8 @@ class RoomManager {
     void detachSpectators(MatchRoom& room, std::vector<OutboundMessage>* out);
     void releaseLiveCode(int matchId);
     void eraseRoom(int matchId, std::vector<OutboundMessage>* out);
+    void finishEndedMatch(MatchRoom& room, int matchId,
+                          std::vector<OutboundMessage>* out);
     std::string rejectIfNotAuthenticatedForRoom(const ClientConn* client) const;
 
 public:

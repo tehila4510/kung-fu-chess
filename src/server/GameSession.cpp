@@ -208,7 +208,11 @@ SessionResult GameSession::handleCommand(char playerColor, const std::string& li
     }
 
     if (cmd.kind == protocol::WireCommandKind::Wait) {
-        return tick(cmd.waitMs);
+        // Wire WAIT is not allowed: server tickAll advances simulation time.
+        result.accepted = false;
+        result.reason = "wait_not_allowed";
+        result.events = drainEvents();
+        return result;
     }
 
     if (cmd.color != playerColor) {

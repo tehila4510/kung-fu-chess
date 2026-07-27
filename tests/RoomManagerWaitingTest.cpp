@@ -97,6 +97,13 @@ struct RoomFixture {
 
 }  // namespace
 
+// Friend of RoomManager — must be global (matches friend declaration).
+struct RoomManagerTestPeer {
+    static void forceGameOver(RoomManager& rm, int matchId, char winner) {
+        rm.rooms_.at(matchId)->session().endGame(winner, "king_captured");
+    }
+};
+
 TEST_CASE("protocol room_waiting and room_left round-trip") {
     const std::string waitingJson = protocol::serializeRoomWaitingJson("AB12XY");
     const protocol::RemoteMessage waiting =
@@ -672,5 +679,88 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
 
         CHECK(f.users.loginOrRegister("alice", "pw").rating == aliceBefore);
         CHECK(f.users.loginOrRegister("bob", "pw").rating == bobBefore);
+    }
+}
+
+TEST_CASE("RoomManager normal game over tears down room") {
+    RoomFixture f;
+    f.users.loginOrRegister("alice", "pw");
+    f.users.loginOrRegister("bob", "pw");
+
+    SUBCASE("handleSeatedCommand STATE tears down and frees live code") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "END1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "END1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "END1").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        REQUIRE(matchId >= 0);
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Viewer);
+
+        RoomManagerTestPeer::forceGameOver(f.rooms, matchId, 'W');
+        const RoomCommandResult result =
+            f.rooms.handleSeatedCommand(f.host, "STATE");
+        CHECK(result.errorReason.empty());
+
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.host)->matchId == -1);
+        CHECK(f.registry.getClient(f.guest)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.guest)->matchId == -1);
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.third)->matchId == -1);
+        CHECK(messagesContainFor(result.messages, f.third,
+                                 protocol::RemoteMessageKind::Error));
+        for (const auto& message : result.messages) {
+            if (sameHdl(message.hdl, f.third)) {
+                const protocol::RemoteMessage parsed =
+                    protocol::deserializeRemoteMessage(message.payload);
+                if (parsed.kind == protocol::RemoteMessageKind::Error) {
+                    CHECK(parsed.reason == "match_gone");
+                }
+            }
+        }
+
+        // Live code freed — another player can create with the same code.
+        CHECK(f.rooms.createWaitingRoom(f.fourth, "END1").errorReason.empty());
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::WaitingInRoom);
+    }
+
+    SUBCASE("tickAll tears down after forceGameOver") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "END2").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "END2").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        REQUIRE(matchId >= 0);
+
+        RoomManagerTestPeer::forceGameOver(f.rooms, matchId, 'B');
+        const auto msgs = f.rooms.tickAll(50);
+        (void)msgs;
+
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.host)->matchId == -1);
+        CHECK(f.registry.getClient(f.guest)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.guest)->matchId == -1);
+
+        // Seats cleared — players can start a new room / PLAY path.
+        CHECK(f.rooms.createWaitingRoom(f.host, "END2").errorReason.empty());
+        CHECK(f.registry.getClient(f.host)->state == ClientState::WaitingInRoom);
+    }
+
+    SUBCASE("wire WAIT is rejected with wait_not_allowed state") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "WAIT1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "WAIT1").errorReason.empty());
+        const RoomCommandResult result =
+            f.rooms.handleSeatedCommand(f.host, "WAIT 100");
+        CHECK(result.errorReason.empty());
+        bool sawRejected = false;
+        for (const auto& message : result.messages) {
+            const protocol::RemoteMessage parsed =
+                protocol::deserializeRemoteMessage(message.payload);
+            if (parsed.kind == protocol::RemoteMessageKind::State) {
+                CHECK(parsed.state.status == "rejected");
+                CHECK(parsed.state.reason == "wait_not_allowed");
+                sawRejected = true;
+            }
+        }
+        CHECK(sawRejected);
+        // Match still live after rejected WAIT.
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Seated);
     }
 }

@@ -253,6 +253,13 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 bannerText_ = "GAME OVER";
                 statusLine_ =
                     "Opponent resigned (disconnect timeout). Click Play for a new match.";
+            } else if (snapshot_.gameOver &&
+                       phase_ != MatchPhase::OpponentDisconnected) {
+                phase_ = MatchPhase::Lobby;
+                assignedColor_ = '?';
+                opponentSecondsRemaining_ = 0;
+                bannerText_ = "GAME OVER";
+                statusLine_ = "Game over. Click Play for a new match.";
             }
             if (bus_ != nullptr) {
                 for (const GameEvent& event : message.state.events) {

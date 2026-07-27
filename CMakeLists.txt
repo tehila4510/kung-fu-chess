@@ -161,6 +161,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/test_main.cpp
         tests/MatchRoomSoftDisconnectTest.cpp
         tests/RoomManagerWaitingTest.cpp
+        tests/GameSessionWireTest.cpp
         tests/UserServiceAuthTest.cpp
         tests/LoggerTest.cpp
         src/server/ConnectionRegistry.cpp

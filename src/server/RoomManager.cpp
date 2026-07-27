@@ -145,6 +145,15 @@ void RoomManager::eraseRoom(int matchId, std::vector<OutboundMessage>* out) {
     rooms_.erase(matchId);
 }
 
+void RoomManager::finishEndedMatch(MatchRoom& room, int matchId,
+                                   std::vector<OutboundMessage>* out) {
+    if (room.hasSeatAwaitingReconnect()) {
+        room.clearDisconnectDeadlines();
+    }
+    clearConnectedSeats(room);
+    eraseRoom(matchId, out);
+}
+
 std::string RoomManager::rejectIfNotAuthenticatedForRoom(
     const ClientConn* client) const {
     if (client == nullptr) {
@@ -520,6 +529,7 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
         return result;
     }
 
+    const int matchId = client->matchId;
     const SessionResult sessionResult =
         room.session().handleCommand(client->color, line);
     const std::string status = sessionResult.accepted ? "ok" : "rejected";
@@ -528,6 +538,11 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
                                                      sessionResult.events, status,
                                                      sessionResult.reason),
                     result.messages);
+    // Tear down after broadcast so ELO (from GameEnded) and final state go out first.
+    if (room.session().engine().isGameOver() &&
+        !room.hasSeatAwaitingReconnect()) {
+        finishEndedMatch(room, matchId, &result.messages);
+    }
     return result;
 }
 
@@ -584,17 +599,19 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
                             out);
         }
 
-        // King-capture (or other game-over) during soft-disconnect: one GameEnded
-        // already published by session; cancel reconnect window and tear down.
-        if (!wasOver && nowOver && room.hasSeatAwaitingReconnect()) {
-            room.clearDisconnectDeadlines();
-            clearConnectedSeats(room);
+        // Normal win (both seats connected) or game-over during soft-disconnect.
+        // Defer erase until after the loop so we do not invalidate rooms_ iterators.
+        if (nowOver && (!room.hasSeatAwaitingReconnect() || !wasOver)) {
             roomsToErase.push_back(matchId);
         }
     }
 
     for (const int matchId : roomsToErase) {
-        eraseRoom(matchId, &out);
+        auto roomIt = rooms_.find(matchId);
+        if (roomIt == rooms_.end()) {
+            continue;
+        }
+        finishEndedMatch(*roomIt->second, matchId, &out);
     }
     return out;
 }

@@ -57,6 +57,10 @@ ParseCommandResult parseWireCommand(const std::string& line, int rowCount,
             result.error = "invalid_wait";
             return result;
         }
+        if (ms > kMaxWireWaitMs) {
+            result.error = "wait_too_long";
+            return result;
+        }
         result.ok = true;
         result.command.kind = WireCommandKind::Wait;
         result.command.waitMs = ms;
