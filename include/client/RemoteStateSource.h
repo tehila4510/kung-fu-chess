@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,6 +29,11 @@ enum class MatchPhase {
     OpponentDisconnected,
     Reconnecting,
     Disconnected
+};
+
+struct InternalErrorContext {
+    bool wasSeated = false;
+    int matchId = -1;
 };
 
 // Online frame source: drains the inbound queue inside advance() and caches DTOs.
@@ -61,6 +67,12 @@ public:
     bool isLeaveRoomVisible() const;
     void notePlayRequested();
 
+    bool hasPendingInternalError() const;
+    InternalErrorContext pendingInternalError() const;
+    void clearPendingInternalError();
+    // Closes the WebSocket and returns to lobby; does not auto-reconnect.
+    void userInitiatedDisconnect();
+
 private:
     void applyMessage(const std::string& raw);
     void enterLobbyStatus();
@@ -85,6 +97,7 @@ private:
     std::string bannerText_;
     std::string roomCode_;
     int opponentSecondsRemaining_ = 0;
+    std::optional<InternalErrorContext> pendingInternalError_;
 
     GameSnapshot snapshot_;
     std::vector<MotionView> motions_;

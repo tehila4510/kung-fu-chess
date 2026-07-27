@@ -17,6 +17,7 @@ public:
     virtual void requestCreateRoom(const std::string& codeOrEmpty) = 0;
     virtual void requestJoinRoom(const std::string& code) = 0;
     virtual void requestLeaveRoom() = 0;
+    virtual void processPendingDialogs() = 0;
     virtual std::string statusLine() const = 0;
     virtual std::string bannerText() const = 0;
 };
@@ -30,6 +31,7 @@ public:
     void requestCreateRoom(const std::string& codeOrEmpty) override;
     void requestJoinRoom(const std::string& code) override;
     void requestLeaveRoom() override;
+    void processPendingDialogs() override;
     std::string statusLine() const override;
     std::string bannerText() const override;
 };
@@ -48,6 +50,7 @@ public:
     void requestCreateRoom(const std::string& codeOrEmpty) override;
     void requestJoinRoom(const std::string& code) override;
     void requestLeaveRoom() override;
+    void processPendingDialogs() override;
     std::string statusLine() const override;
     std::string bannerText() const override;
 

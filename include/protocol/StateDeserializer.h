@@ -59,6 +59,9 @@ struct OpponentDisconnectedPayload {
 struct RemoteMessage {
     RemoteMessageKind kind = RemoteMessageKind::Unknown;
     std::string reason;
+    bool recoverable = false;
+    bool wasSeated = false;
+    int errorMatchId = -1;
     AuthOkPayload authOk;
     WelcomePayload welcome;
     RoomWaitingPayload roomWaiting;

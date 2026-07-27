@@ -245,6 +245,7 @@ int GraphicsApplication::run() {
         } else {
             frameSource_.advance(0);
         }
+        matchmaker_.processPendingDialogs();
 
         const std::vector<view::PlacedSprite> sprites = buildSprites(dt_seconds);
         const GameSnapshot snapshot = frameSource_.getSnapshot();

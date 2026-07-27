@@ -86,6 +86,17 @@ std::string serializeErrorJson(const std::string& reason) {
     return root.dump();
 }
 
+std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId) {
+    nlohmann::json root = {
+        { "type", "error" },
+        { "reason", "internal_error" },
+        { "recoverable", true },
+        { "wasSeated", wasSeated },
+        { "matchId", wasSeated && matchId >= 0 ? matchId : -1 }
+    };
+    return root.dump();
+}
+
 std::string serializeWelcomeJson(char assignedColor) {
     nlohmann::json root = {
         { "type", "welcome" },

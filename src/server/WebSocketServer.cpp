@@ -7,6 +7,37 @@
 #include <chrono>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+
+namespace {
+
+const char* clientStateLabel(ClientState state) {
+    switch (state) {
+        case ClientState::PendingAuth:
+            return "PendingAuth";
+        case ClientState::Authenticated:
+            return "Authenticated";
+        case ClientState::Queued:
+            return "Queued";
+        case ClientState::WaitingInRoom:
+            return "WaitingInRoom";
+        case ClientState::Seated:
+            return "Seated";
+        case ClientState::Viewer:
+            return "Viewer";
+    }
+    return "?";
+}
+
+std::string truncateCommand(const std::string& line) {
+    constexpr std::size_t kMax = 80;
+    if (line.size() <= kMax) {
+        return line;
+    }
+    return line.substr(0, kMax) + "...";
+}
+
+}  // namespace
 
 WebSocketServer::WebSocketServer(const std::string& dbPath)
     : port_(envOrUint16("WS_PORT", 9002)),
@@ -39,10 +70,26 @@ WebSocketServer::~WebSocketServer() {
 }
 
 void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
-    websocketpp::lib::error_code ec;
-    server_.send(hdl, payload, websocketpp::frame::opcode::text, ec);
-    if (ec) {
-        logger_.log(LogLevel::Error, "Send", "send failed: " + ec.message(),
+#ifdef KUNGFU_SERVER_TEST
+    // Unit tests invoke handlers without a live accept loop; skip wire send.
+    if (!running_) {
+        (void)hdl;
+        (void)payload;
+        return;
+    }
+#endif
+    try {
+        websocketpp::lib::error_code ec;
+        server_.send(hdl, payload, websocketpp::frame::opcode::text, ec);
+        if (ec) {
+            logger_.log(LogLevel::Error, "Send", "send failed: " + ec.message(),
+                        std::cerr);
+        }
+    } catch (const std::exception& ex) {
+        logger_.log(LogLevel::Error, "Send",
+                    std::string("send threw: ") + ex.what(), std::cerr);
+    } catch (...) {
+        logger_.log(LogLevel::Error, "Send", "send threw unknown exception",
                     std::cerr);
     }
 }
@@ -65,49 +112,79 @@ void WebSocketServer::onOpen(ConnectionHdl hdl) {
 }
 
 void WebSocketServer::onClose(ConnectionHdl hdl) {
-    const ClientConn* clientPtr = registry_.getClient(hdl);
-    if (clientPtr == nullptr) {
-        return;
-    }
-    const ClientConn client = *clientPtr;
-
-    matchCoordinator_.removeFromQueue(client.playerId);
-
-    if (client.state == ClientState::WaitingInRoom) {
-        roomManager_.cancelWaitingRoom(hdl);
-        logger_.log(LogLevel::Info, "Room",
-                    "Player " + client.username +
-                        " disconnected while waiting in room — cancelled");
-    } else if (client.state == ClientState::Seated && client.matchId >= 0) {
-        const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
-            client.matchId, hdl, std::chrono::steady_clock::now());
-        sendAll(soft.messages);
-        if (soft.kind == SoftDisconnectOutcome::Kind::SoftMarked) {
-            std::ostringstream oss;
-            oss << "Player " << client.username
-                << " soft-disconnected from match " << client.matchId
-                << " (20s reconnect window)";
-            logger_.log(LogLevel::Info, "Match", oss.str());
-        } else if (soft.kind == SoftDisconnectOutcome::Kind::DoubleDisconnect) {
-            std::ostringstream oss;
-            oss << "Match " << client.matchId
-                << " torn down (both players disconnected)";
-            logger_.log(LogLevel::Info, "Match", oss.str());
-        } else if (soft.kind == SoftDisconnectOutcome::Kind::AlreadyOver) {
-            std::ostringstream oss;
-            oss << "Player " << client.username
-                << " disconnected after game over (match " << client.matchId
-                << ")";
-            logger_.log(LogLevel::Info, "Match", oss.str());
+    std::string player = "?";
+    ClientState state = ClientState::PendingAuth;
+    int matchId = -1;
+    try {
+        const ClientConn* clientPtr = registry_.getClient(hdl);
+        if (clientPtr == nullptr) {
+            return;
         }
-    } else if (client.state == ClientState::Viewer && client.matchId >= 0) {
-        roomManager_.removeSpectator(client.matchId, hdl);
-        std::ostringstream oss;
-        oss << "Viewer " << client.username << " left match " << client.matchId;
-        logger_.log(LogLevel::Info, "Spectator", oss.str());
-    }
+        const ClientConn client = *clientPtr;
+        player = client.username.empty() ? "?" : client.username;
+        state = client.state;
+        matchId = client.matchId;
 
-    registry_.removeConnection(hdl);
+#ifdef KUNGFU_SERVER_TEST
+        if (client.username == "__TEST_THROW_ON_CLOSE__") {
+            throw std::runtime_error("injected onClose test failure");
+        }
+#endif
+
+        matchCoordinator_.removeFromQueue(client.playerId);
+
+        if (client.state == ClientState::WaitingInRoom) {
+            roomManager_.cancelWaitingRoom(hdl);
+            logger_.log(LogLevel::Info, "Room",
+                        "Player " + client.username +
+                            " disconnected while waiting in room — cancelled");
+        } else if (client.state == ClientState::Seated && client.matchId >= 0) {
+            const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
+                client.matchId, hdl, std::chrono::steady_clock::now());
+            sendAll(soft.messages);
+            if (soft.kind == SoftDisconnectOutcome::Kind::SoftMarked) {
+                std::ostringstream oss;
+                oss << "Player " << client.username
+                    << " soft-disconnected from match " << client.matchId
+                    << " (20s reconnect window)";
+                logger_.log(LogLevel::Info, "Match", oss.str());
+            } else if (soft.kind == SoftDisconnectOutcome::Kind::DoubleDisconnect) {
+                std::ostringstream oss;
+                oss << "Match " << client.matchId
+                    << " torn down (both players disconnected)";
+                logger_.log(LogLevel::Info, "Match", oss.str());
+            } else if (soft.kind == SoftDisconnectOutcome::Kind::AlreadyOver) {
+                std::ostringstream oss;
+                oss << "Player " << client.username
+                    << " disconnected after game over (match " << client.matchId
+                    << ")";
+                logger_.log(LogLevel::Info, "Match", oss.str());
+            }
+        } else if (client.state == ClientState::Viewer && client.matchId >= 0) {
+            roomManager_.removeSpectator(client.matchId, hdl);
+            std::ostringstream oss;
+            oss << "Viewer " << client.username << " left match " << client.matchId;
+            logger_.log(LogLevel::Info, "Spectator", oss.str());
+        }
+
+        registry_.removeConnection(hdl);
+    } catch (const std::exception& ex) {
+        std::ostringstream oss;
+        oss << "player=" << player << " state=" << clientStateLabel(state)
+            << " matchId=" << matchId << " what=" << ex.what();
+        logger_.log(LogLevel::Error, "Close", oss.str(), std::cerr);
+        if (registry_.getClient(hdl) != nullptr) {
+            registry_.removeConnection(hdl);
+        }
+    } catch (...) {
+        std::ostringstream oss;
+        oss << "player=" << player << " state=" << clientStateLabel(state)
+            << " matchId=" << matchId << " what=unknown exception";
+        logger_.log(LogLevel::Error, "Close", oss.str(), std::cerr);
+        if (registry_.getClient(hdl) != nullptr) {
+            registry_.removeConnection(hdl);
+        }
+    }
 }
 
 void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
@@ -161,110 +238,147 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
 }
 
 void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
-    const std::string line = msg->get_payload();
-    const ClientConn* client = registry_.getClient(hdl);
-    if (client == nullptr) {
-        return;
-    }
-
-    if (client->state == ClientState::PendingAuth) {
-        handleAuth(hdl, line);
-        return;
-    }
-
-    if (client->state == ClientState::Viewer) {
-        if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
-            line.rfind("JOIN_ROOM", 0) == 0) {
-            sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
-        } else {
-            sendJson(hdl, protocol::serializeErrorJson("viewer_readonly"));
-        }
-        return;
-    }
-
-    const bool preSeat = client->state == ClientState::Authenticated ||
-                         client->state == ClientState::Queued ||
-                         client->state == ClientState::WaitingInRoom;
-    if (preSeat) {
-        if (line.rfind("CREATE_ROOM", 0) == 0) {
-            std::string code;
-            if (line.size() > 11 && line[11] == ' ') {
-                code = line.substr(12);
-            } else if (line != "CREATE_ROOM") {
-                sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
-                return;
-            }
-            const RoomCommandResult created =
-                roomManager_.createWaitingRoom(hdl, code);
-            if (!created.errorReason.empty()) {
-                sendJson(hdl, protocol::serializeErrorJson(created.errorReason));
-                return;
-            }
-            sendAll(created.messages);
+    std::string line;
+    std::string player = "?";
+    ClientState state = ClientState::PendingAuth;
+    int matchId = -1;
+    bool wasSeated = false;
+    try {
+        line = msg->get_payload();
+        const ClientConn* client = registry_.getClient(hdl);
+        if (client == nullptr) {
             return;
         }
-        if (line.rfind("JOIN_ROOM", 0) == 0) {
-            if (line.size() <= 10 || line[9] != ' ') {
-                sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
-                return;
-            }
-            const RoomCommandResult joined =
-                roomManager_.joinWaitingRoom(hdl, line.substr(10));
-            if (!joined.errorReason.empty()) {
-                sendJson(hdl, protocol::serializeErrorJson(joined.errorReason));
-                return;
-            }
-            sendAll(joined.messages);
-            return;
-        }
-        if (line == "LEAVE_ROOM") {
-            const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
-            if (!left.errorReason.empty()) {
-                sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
-                return;
-            }
-            sendAll(left.messages);
-            return;
-        }
-        if (line == "PLAY") {
-            if (client->state == ClientState::WaitingInRoom) {
-                sendJson(hdl, protocol::serializeErrorJson("already_in_room"));
-                return;
-            }
-            const MatchPlayResult play = matchCoordinator_.play(hdl);
-            if (play.kind == MatchPlayResult::Kind::Rejected) {
-                sendJson(hdl, protocol::serializeErrorJson(play.rejectReason));
-                return;
-            }
-            const ClientConn* after = registry_.getClient(hdl);
-            if (after != nullptr) {
-                std::ostringstream oss;
-                oss << "Player " << after->username << " entered queue (rating "
-                    << after->rating << ")";
-                logger_.log(LogLevel::Info, "Matchmaking", oss.str());
-            }
-            if (play.kind == MatchPlayResult::Kind::Searching) {
-                sendJson(hdl, protocol::serializeSearchingJson());
-                return;
-            }
-            sendAll(roomManager_.createMatch(play.white, play.black));
-            return;
-        }
-        sendJson(hdl, protocol::serializeErrorJson("not_seated"));
-        return;
-    }
+        player = client->username.empty() ? "?" : client->username;
+        state = client->state;
+        matchId = client->matchId;
+        wasSeated = client->state == ClientState::Seated;
 
-    if (client->state != ClientState::Seated) {
-        sendJson(hdl, protocol::serializeErrorJson("not_seated"));
-        return;
-    }
+#ifdef KUNGFU_SERVER_TEST
+        if (line == "__TEST_THROW__") {
+            throw std::runtime_error("injected onMessage test failure");
+        }
+#endif
 
-    const RoomCommandResult seated = roomManager_.handleSeatedCommand(hdl, line);
-    if (!seated.errorReason.empty()) {
-        sendJson(hdl, protocol::serializeErrorJson(seated.errorReason));
-        return;
+        if (client->state == ClientState::PendingAuth) {
+            handleAuth(hdl, line);
+            return;
+        }
+
+        if (client->state == ClientState::Viewer) {
+            if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
+                line.rfind("JOIN_ROOM", 0) == 0) {
+                sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
+            } else {
+                sendJson(hdl, protocol::serializeErrorJson("viewer_readonly"));
+            }
+            return;
+        }
+
+        const bool preSeat = client->state == ClientState::Authenticated ||
+                             client->state == ClientState::Queued ||
+                             client->state == ClientState::WaitingInRoom;
+        if (preSeat) {
+            if (line.rfind("CREATE_ROOM", 0) == 0) {
+                std::string code;
+                if (line.size() > 11 && line[11] == ' ') {
+                    code = line.substr(12);
+                } else if (line != "CREATE_ROOM") {
+                    sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                    return;
+                }
+                const RoomCommandResult created =
+                    roomManager_.createWaitingRoom(hdl, code);
+                if (!created.errorReason.empty()) {
+                    sendJson(hdl, protocol::serializeErrorJson(created.errorReason));
+                    return;
+                }
+                sendAll(created.messages);
+                return;
+            }
+            if (line.rfind("JOIN_ROOM", 0) == 0) {
+                if (line.size() <= 10 || line[9] != ' ') {
+                    sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                    return;
+                }
+                const RoomCommandResult joined =
+                    roomManager_.joinWaitingRoom(hdl, line.substr(10));
+                if (!joined.errorReason.empty()) {
+                    sendJson(hdl, protocol::serializeErrorJson(joined.errorReason));
+                    return;
+                }
+                sendAll(joined.messages);
+                return;
+            }
+            if (line == "LEAVE_ROOM") {
+                const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
+                if (!left.errorReason.empty()) {
+                    sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
+                    return;
+                }
+                sendAll(left.messages);
+                return;
+            }
+            if (line == "PLAY") {
+                if (client->state == ClientState::WaitingInRoom) {
+                    sendJson(hdl, protocol::serializeErrorJson("already_in_room"));
+                    return;
+                }
+                const MatchPlayResult play = matchCoordinator_.play(hdl);
+                if (play.kind == MatchPlayResult::Kind::Rejected) {
+                    sendJson(hdl, protocol::serializeErrorJson(play.rejectReason));
+                    return;
+                }
+                const ClientConn* after = registry_.getClient(hdl);
+                if (after != nullptr) {
+                    std::ostringstream oss;
+                    oss << "Player " << after->username << " entered queue (rating "
+                        << after->rating << ")";
+                    logger_.log(LogLevel::Info, "Matchmaking", oss.str());
+                }
+                if (play.kind == MatchPlayResult::Kind::Searching) {
+                    sendJson(hdl, protocol::serializeSearchingJson());
+                    return;
+                }
+                sendAll(roomManager_.createMatch(play.white, play.black));
+                return;
+            }
+            sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            return;
+        }
+
+        if (client->state != ClientState::Seated) {
+            sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            return;
+        }
+
+        const RoomCommandResult seated = roomManager_.handleSeatedCommand(hdl, line);
+        if (!seated.errorReason.empty()) {
+            sendJson(hdl, protocol::serializeErrorJson(seated.errorReason));
+            return;
+        }
+        sendAll(seated.messages);
+    } catch (const std::exception& ex) {
+        std::ostringstream oss;
+        oss << "player=" << player << " state=" << clientStateLabel(state)
+            << " matchId=" << matchId << " command=\"" << truncateCommand(line)
+            << "\" what=" << ex.what();
+        logger_.log(LogLevel::Error, "Message", oss.str(), std::cerr);
+        if (registry_.getClient(hdl) != nullptr) {
+            sendJson(hdl, protocol::serializeRecoverableInternalErrorJson(
+                              wasSeated, matchId));
+        }
+    } catch (...) {
+        std::ostringstream oss;
+        oss << "player=" << player << " state=" << clientStateLabel(state)
+            << " matchId=" << matchId << " command=\"" << truncateCommand(line)
+            << "\" what=unknown exception";
+        logger_.log(LogLevel::Error, "Message", oss.str(), std::cerr);
+        if (registry_.getClient(hdl) != nullptr) {
+            sendJson(hdl, protocol::serializeRecoverableInternalErrorJson(
+                              wasSeated, matchId));
+        }
     }
-    sendAll(seated.messages);
 }
 
 void WebSocketServer::scheduleTick() {

@@ -117,6 +117,30 @@ void RemoteStateSource::notePlayRequested() {
     }
 }
 
+bool RemoteStateSource::hasPendingInternalError() const {
+    return pendingInternalError_.has_value();
+}
+
+InternalErrorContext RemoteStateSource::pendingInternalError() const {
+    if (pendingInternalError_.has_value()) {
+        return *pendingInternalError_;
+    }
+    return InternalErrorContext{};
+}
+
+void RemoteStateSource::clearPendingInternalError() {
+    pendingInternalError_.reset();
+}
+
+void RemoteStateSource::userInitiatedDisconnect() {
+    pendingInternalError_.reset();
+    if (client_ != nullptr) {
+        client_->close();
+    }
+    enterLobbyStatus();
+    statusLine_ = "Disconnected. Click Play or Room.";
+}
+
 void RemoteStateSource::clearBoardCache() {
     snapshot_ = GameSnapshot{};
     snapshot_.gameOver = false;
@@ -276,6 +300,17 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             applyOpponentReconnected();
             break;
         case protocol::RemoteMessageKind::Error:
+            if (message.reason == "internal_error" && message.recoverable) {
+                pendingInternalError_ = InternalErrorContext{
+                    message.wasSeated, message.errorMatchId};
+                if (logger_ != nullptr) {
+                    logger_->log(LogLevel::Warn, "Server",
+                                 "Recoverable internal_error from server");
+                } else {
+                    std::cerr << "Recoverable internal_error from server\n";
+                }
+                break;
+            }
             if (message.reason == "match_not_found") {
                 phase_ = MatchPhase::Lobby;
                 clearBoardCache();

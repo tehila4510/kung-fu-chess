@@ -16,6 +16,9 @@ std::string serializeGameStateJson(const GameEngine& engine,
 
 std::string serializeErrorJson(const std::string& reason);
 
+// Catch-only recoverable error for client Try Again / Disconnect dialog.
+std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId);
+
 std::string serializeWelcomeJson(char assignedColor);
 
 std::string serializeAuthRequiredJson();

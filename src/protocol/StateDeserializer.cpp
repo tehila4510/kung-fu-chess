@@ -208,6 +208,15 @@ RemoteMessage deserializeRemoteMessage(const std::string& jsonText) {
             if (root.contains("reason") && root["reason"].is_string()) {
                 message.reason = root["reason"].get<std::string>();
             }
+            if (root.contains("recoverable") && root["recoverable"].is_boolean()) {
+                message.recoverable = root["recoverable"].get<bool>();
+            }
+            if (root.contains("wasSeated") && root["wasSeated"].is_boolean()) {
+                message.wasSeated = root["wasSeated"].get<bool>();
+            }
+            if (root.contains("matchId") && root["matchId"].is_number_integer()) {
+                message.errorMatchId = root["matchId"].get<int>();
+            }
             return message;
         }
         if (type == "searching") {

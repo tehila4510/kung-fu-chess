@@ -1,5 +1,6 @@
 #include "client/IMatchmaker.h"
 
+#include "client/InternalErrorDialog.h"
 #include "client/RemoteStateSource.h"
 #include "client/WebSocketClient.h"
 
@@ -24,6 +25,8 @@ void NoOpMatchmaker::requestCreateRoom(const std::string& /*codeOrEmpty*/) {}
 void NoOpMatchmaker::requestJoinRoom(const std::string& /*code*/) {}
 
 void NoOpMatchmaker::requestLeaveRoom() {}
+
+void NoOpMatchmaker::processPendingDialogs() {}
 
 std::string NoOpMatchmaker::statusLine() const {
     return "";
@@ -79,6 +82,20 @@ void WsMatchmaker::requestLeaveRoom() {
         return;
     }
     client_.send("LEAVE_ROOM");
+}
+
+void WsMatchmaker::processPendingDialogs() {
+    if (!remote_.hasPendingInternalError()) {
+        return;
+    }
+    const InternalErrorContext ctx = remote_.pendingInternalError();
+    // Clear before showing so a re-entrant advance cannot stack dialogs.
+    remote_.clearPendingInternalError();
+    const InternalErrorDialogAction action =
+        showInternalErrorDialog(ctx.wasSeated, ctx.matchId);
+    if (action == InternalErrorDialogAction::Disconnect) {
+        remote_.userInitiatedDisconnect();
+    }
 }
 
 std::string WsMatchmaker::statusLine() const {

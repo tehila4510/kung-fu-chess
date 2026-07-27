@@ -164,7 +164,11 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/GameSessionWireTest.cpp
         tests/UserServiceAuthTest.cpp
         tests/LoggerTest.cpp
+        tests/WebSocketServerSafetyNetTest.cpp
+        tests/InternalErrorDeserializeTest.cpp
+        src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
+        src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
         src/server/MatchRoom.cpp
         src/server/MatchQueue.cpp
@@ -176,6 +180,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/RatingSubscriber.cpp
         src/auth/UserRepository.cpp
         src/auth/UserService.cpp
+        src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
         src/auth/Elo.cpp
         src/protocol/Algebraic.cpp
@@ -194,6 +199,9 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/io/BoardParser.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
+        src/client/InboundMessageQueue.cpp
+        src/client/RemoteStateSource.cpp
+        src/client/WebSocketClient.cpp
     )
     target_include_directories(KungFuChessServerTests PRIVATE
         ${WEBSOCKETPP_DIR}
@@ -207,6 +215,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         _WEBSOCKETPP_CPP11_STL_
         _WEBSOCKETPP_CPP11_THREAD_
         _WIN32_WINNT=0x0601
+        KUNGFU_SERVER_TEST
     )
     target_link_libraries(KungFuChessServerTests PRIVATE sqlite3_amalgamation bcrypt_vendored)
     if(WIN32)
@@ -256,6 +265,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/client/RemoteBoardInput.cpp
         src/client/IMatchmaker.cpp
         src/client/RoomDialog.cpp
+        src/client/InternalErrorDialog.cpp
         src/graphics/LocalEngineStateSource.cpp
         src/graphics/IBoardInput.cpp
         src/graphics/IFrameSideEffects.cpp

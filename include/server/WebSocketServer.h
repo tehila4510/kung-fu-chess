@@ -31,7 +31,12 @@
 
 using WsServer = websocketpp::server<websocketpp::config::asio>;
 
+// Test-only peer: invoke private handlers without a live websocketpp accept loop.
+struct WebSocketServerTestPeer;
+
 class WebSocketServer {
+    friend struct WebSocketServerTestPeer;
+
     // Declared before users_/roomManager_ so Logger outlives dependents.
     std::uint16_t port_;
     int tickMs_;
