@@ -58,6 +58,13 @@ int MoveHistorySubscriber::blackScore() const {
     return blackScore_;
 }
 
+void MoveHistorySubscriber::clear() {
+    white_.clear();
+    black_.clear();
+    whiteScore_ = 0;
+    blackScore_ = 0;
+}
+
 void MoveHistorySubscriber::append(MoveHistoryEntry entry) {
     std::vector<MoveHistoryEntry>& side =
         (entry.color == 'B') ? black_ : white_;
@@ -93,6 +100,11 @@ std::string MoveHistorySubscriber::formatEntry(const MoveHistoryEntry& entry) {
 }
 
 void MoveHistorySubscriber::onEvent(const GameEvent& event) {
+    if (event.type == GameEventType::GameEnded) {
+        clear();
+        return;
+    }
+
     if (event.type == GameEventType::ScoreUpdated) {
         whiteScore_ = event.whiteScore;
         blackScore_ = event.blackScore;

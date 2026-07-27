@@ -62,6 +62,9 @@ add_executable(KungFuChessEngineTests
     tests/ConnectionRegistryTest.cpp
     tests/MatchCoordinatorTest.cpp
     tests/CommandParserTest.cpp
+    tests/MoveHistorySubscriberTest.cpp
+    src/bus/GameEvent.cpp
+    src/bus/MoveHistorySubscriber.cpp
     src/protocol/Algebraic.cpp
     src/protocol/CommandParser.cpp
     src/server/MatchQueue.cpp

@@ -32,6 +32,7 @@ public:
     MoveHistorySubscriber() = default;
 
     void onEvent(const GameEvent& event) override;
+    void clear();
 
     const std::vector<MoveHistoryEntry>& whiteEntries() const;
     const std::vector<MoveHistoryEntry>& blackEntries() const;
