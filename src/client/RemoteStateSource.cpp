@@ -105,7 +105,20 @@ bool RemoteStateSource::isRoomEntryVisible() const {
 }
 
 bool RemoteStateSource::isLeaveRoomVisible() const {
-    return phase_ == MatchPhase::WaitingInRoom;
+    return phase_ == MatchPhase::WaitingInRoom ||
+           phase_ == MatchPhase::Seated ||
+           phase_ == MatchPhase::OpponentDisconnected;
+}
+
+bool RemoteStateSource::isSpectating() const {
+    return phase_ == MatchPhase::Seated && assignedColor_ == '?';
+}
+
+bool RemoteStateSource::requiresLeaveConfirmation() const {
+    if (phase_ == MatchPhase::OpponentDisconnected) {
+        return true;
+    }
+    return phase_ == MatchPhase::Seated && assignedColor_ != '?';
 }
 
 void RemoteStateSource::notePlayRequested() {
@@ -132,8 +145,21 @@ void RemoteStateSource::clearPendingInternalError() {
     pendingInternalError_.reset();
 }
 
+bool RemoteStateSource::hasPendingResignConfirm() const {
+    return pendingResignConfirm_;
+}
+
+void RemoteStateSource::setPendingResignConfirm() {
+    pendingResignConfirm_ = true;
+}
+
+void RemoteStateSource::clearPendingResignConfirm() {
+    pendingResignConfirm_ = false;
+}
+
 void RemoteStateSource::userInitiatedDisconnect() {
     pendingInternalError_.reset();
+    pendingResignConfirm_ = false;
     if (client_ != nullptr) {
         client_->close();
     }
@@ -154,6 +180,7 @@ void RemoteStateSource::enterLobbyStatus() {
     bannerText_.clear();
     roomCode_.clear();
     opponentSecondsRemaining_ = 0;
+    pendingResignConfirm_ = false;
     clearBoardCache();
     statusLine_ = "Connected as " + username_ + ", rating " +
                   std::to_string(rating_) + ". Click Play or Room.";
@@ -278,6 +305,28 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 statusLine_ =
                     "Opponent resigned (disconnect timeout). Click Play for a new match.";
             } else if (snapshot_.gameOver &&
+                       message.state.reason == "you_resigned") {
+                phase_ = MatchPhase::Lobby;
+                assignedColor_ = '?';
+                opponentSecondsRemaining_ = 0;
+                bannerText_ = "GAME OVER";
+                statusLine_ = "You resigned. Click Play for a new match.";
+            } else if (snapshot_.gameOver &&
+                       message.state.reason == "opponent_resigned") {
+                phase_ = MatchPhase::Lobby;
+                assignedColor_ = '?';
+                opponentSecondsRemaining_ = 0;
+                bannerText_ = "GAME OVER";
+                statusLine_ =
+                    "Opponent resigned — you win! Click Play for a new match.";
+            } else if (snapshot_.gameOver &&
+                       message.state.reason == "player_resigned") {
+                phase_ = MatchPhase::Lobby;
+                assignedColor_ = '?';
+                opponentSecondsRemaining_ = 0;
+                bannerText_ = "GAME OVER";
+                statusLine_ = "Match ended (resignation). Click Play or Room.";
+            } else if (snapshot_.gameOver &&
                        phase_ != MatchPhase::OpponentDisconnected) {
                 phase_ = MatchPhase::Lobby;
                 assignedColor_ = '?';
@@ -317,6 +366,9 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 bannerText_.clear();
                 roomCode_.clear();
                 statusLine_ = "No match found. Click Play to try again.";
+            } else if (message.reason == "match_gone") {
+                enterLobbyStatus();
+                statusLine_ = "Match ended. Click Play or Room.";
             } else if (message.reason == "awaiting_reconnect") {
                 statusLine_ = "Match frozen — waiting for opponent to reconnect.";
             } else if (message.reason == "not_seated" &&

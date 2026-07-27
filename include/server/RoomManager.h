@@ -92,6 +92,10 @@ public:
     RoomCommandResult cancelWaitingRoom(ConnectionHdl hdl);
     bool isWaitingCreator(ConnectionHdl hdl) const;
     void removeSpectator(int matchId, ConnectionHdl hdl);
+    // Viewer LEAVE_ROOM: remove from spectator list, return Authenticated + room_left.
+    RoomCommandResult leaveSpectator(ConnectionHdl hdl);
+    // Seated LEAVE_ROOM: immediate forfeit (not soft-disconnect); reuses endGame + finishEndedMatch.
+    RoomCommandResult resignSeat(ConnectionHdl hdl);
 
     std::vector<OutboundMessage> tearDownMatch(int matchId,
                                                ConnectionHdl exceptHdl);

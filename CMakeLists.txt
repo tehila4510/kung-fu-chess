@@ -166,6 +166,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/LoggerTest.cpp
         tests/WebSocketServerSafetyNetTest.cpp
         tests/InternalErrorDeserializeTest.cpp
+        tests/ResignLeaveClientTest.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
@@ -266,6 +267,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/client/IMatchmaker.cpp
         src/client/RoomDialog.cpp
         src/client/InternalErrorDialog.cpp
+        src/client/ResignConfirmDialog.cpp
         src/graphics/LocalEngineStateSource.cpp
         src/graphics/IBoardInput.cpp
         src/graphics/IFrameSideEffects.cpp

@@ -448,7 +448,33 @@ TEST_CASE("RoomManager spectator join edge cases") {
                                  protocol::RemoteMessageKind::State));
     }
 
-    SUBCASE("LEAVE_ROOM while Viewer is not_seated and stays Viewer") {
+    SUBCASE("leaveSpectator removes Viewer, returns Authenticated, match continues") {
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "MIXED1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.fourth, "MIXED1").errorReason.empty());
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Viewer);
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::Viewer);
+
+        const RoomCommandResult left = f.rooms.leaveSpectator(f.third);
+        CHECK(left.errorReason.empty());
+        CHECK(messagesContainFor(left.messages, f.third,
+                                 protocol::RemoteMessageKind::RoomLeft));
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.third)->matchId == -1);
+
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Seated);
+        CHECK(f.registry.getClient(f.guest)->state == ClientState::Seated);
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::Viewer);
+
+        const RoomCommandResult moved =
+            f.rooms.handleSeatedCommand(f.host, "WMe2e4");
+        CHECK(moved.errorReason.empty());
+        CHECK_FALSE(messagesContainFor(moved.messages, f.third,
+                                       protocol::RemoteMessageKind::State));
+        CHECK(messagesContainFor(moved.messages, f.fourth,
+                                 protocol::RemoteMessageKind::State));
+    }
+
+    SUBCASE("cancelWaitingRoom while Viewer is still not_seated") {
         REQUIRE(f.rooms.joinWaitingRoom(f.third, "MIXED1").errorReason.empty());
         CHECK(f.rooms.cancelWaitingRoom(f.third).errorReason == "not_seated");
         CHECK(f.registry.getClient(f.third)->state == ClientState::Viewer);
@@ -762,5 +788,121 @@ TEST_CASE("RoomManager normal game over tears down room") {
         CHECK(sawRejected);
         // Match still live after rejected WAIT.
         CHECK(f.registry.getClient(f.host)->state == ClientState::Seated);
+    }
+}
+
+TEST_CASE("RoomManager seated resign tears down match") {
+    RoomFixture f;
+    f.users.loginOrRegister("alice", "pw");
+    f.users.loginOrRegister("bob", "pw");
+
+    SUBCASE("resignSeat broadcasts reasons, updates ELO, frees code") {
+        const int aliceBefore = f.users.loginOrRegister("alice", "pw").rating;
+        const int bobBefore = f.users.loginOrRegister("bob", "pw").rating;
+
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "RES1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "RES1").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.third, "RES1").errorReason.empty());
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Viewer);
+
+        const RoomCommandResult result = f.rooms.resignSeat(f.host);
+        CHECK(result.errorReason.empty());
+
+        bool sawYouResigned = false;
+        bool sawOpponentResigned = false;
+        bool sawPlayerResigned = false;
+        bool sawMatchGone = false;
+        bool sawOpponentDisconnected = false;
+        for (const auto& message : result.messages) {
+            const protocol::RemoteMessage parsed =
+                protocol::deserializeRemoteMessage(message.payload);
+            if (parsed.kind == protocol::RemoteMessageKind::OpponentDisconnected) {
+                sawOpponentDisconnected = true;
+            }
+            if (sameHdl(message.hdl, f.host) &&
+                parsed.kind == protocol::RemoteMessageKind::State) {
+                CHECK(parsed.state.reason == "you_resigned");
+                CHECK(parsed.state.gameOver);
+                sawYouResigned = true;
+            }
+            if (sameHdl(message.hdl, f.guest) &&
+                parsed.kind == protocol::RemoteMessageKind::State) {
+                CHECK(parsed.state.reason == "opponent_resigned");
+                CHECK(parsed.state.gameOver);
+                sawOpponentResigned = true;
+            }
+            if (sameHdl(message.hdl, f.third)) {
+                if (parsed.kind == protocol::RemoteMessageKind::State &&
+                    parsed.state.reason == "player_resigned") {
+                    sawPlayerResigned = true;
+                }
+                if (parsed.kind == protocol::RemoteMessageKind::Error &&
+                    parsed.reason == "match_gone") {
+                    sawMatchGone = true;
+                }
+            }
+        }
+        CHECK(sawYouResigned);
+        CHECK(sawOpponentResigned);
+        CHECK(sawPlayerResigned);
+        CHECK(sawMatchGone);
+        CHECK_FALSE(sawOpponentDisconnected);
+
+        CHECK(f.registry.getClient(f.host)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.host)->matchId == -1);
+        CHECK(f.registry.getClient(f.guest)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.guest)->matchId == -1);
+        CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.third)->matchId == -1);
+
+        // White resigned → Black (bob) wins.
+        const int aliceAfter = f.users.loginOrRegister("alice", "pw").rating;
+        const int bobAfter = f.users.loginOrRegister("bob", "pw").rating;
+        CHECK(bobAfter > bobBefore);
+        CHECK(aliceAfter < aliceBefore);
+
+        CHECK(f.rooms.createWaitingRoom(f.fourth, "RES1").errorReason.empty());
+        CHECK(f.registry.getClient(f.fourth)->state == ClientState::WaitingInRoom);
+    }
+
+    SUBCASE("resign while opponent soft-disconnected clears reconnect window") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "RES2").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "RES2").errorReason.empty());
+        const int matchId = f.registry.getClient(f.host)->matchId;
+        REQUIRE(f.rooms.markSeatDisconnected(
+                      matchId, f.host, std::chrono::steady_clock::now())
+                    .kind == SoftDisconnectOutcome::Kind::SoftMarked);
+
+        const RoomCommandResult result = f.rooms.resignSeat(f.guest);
+        CHECK(result.errorReason.empty());
+        bool sawYou = false;
+        for (const auto& message : result.messages) {
+            if (!sameHdl(message.hdl, f.guest)) {
+                continue;
+            }
+            const protocol::RemoteMessage parsed =
+                protocol::deserializeRemoteMessage(message.payload);
+            if (parsed.kind == protocol::RemoteMessageKind::State &&
+                parsed.state.reason == "you_resigned") {
+                sawYou = true;
+            }
+        }
+        CHECK(sawYou);
+        CHECK(f.registry.getClient(f.guest)->state == ClientState::Authenticated);
+        CHECK(f.registry.getClient(f.guest)->matchId == -1);
+        // Second resign after teardown fails cleanly.
+        CHECK(f.rooms.resignSeat(f.guest).errorReason == "not_seated");
+    }
+
+    SUBCASE("second resignSeat after teardown returns match_gone or not_seated") {
+        REQUIRE(f.rooms.createWaitingRoom(f.host, "RES3").errorReason.empty());
+        REQUIRE(f.rooms.joinWaitingRoom(f.guest, "RES3").errorReason.empty());
+        REQUIRE(f.rooms.resignSeat(f.host).errorReason.empty());
+        const std::string second = f.rooms.resignSeat(f.guest).errorReason;
+        CHECK((second == "match_gone" || second == "not_seated"));
+    }
+
+    SUBCASE("resignSeat from lobby is not_seated") {
+        CHECK(f.rooms.resignSeat(f.host).errorReason == "not_seated");
     }
 }

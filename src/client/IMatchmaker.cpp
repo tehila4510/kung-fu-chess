@@ -2,6 +2,7 @@
 
 #include "client/InternalErrorDialog.h"
 #include "client/RemoteStateSource.h"
+#include "client/ResignConfirmDialog.h"
 #include "client/WebSocketClient.h"
 
 namespace client {
@@ -81,20 +82,32 @@ void WsMatchmaker::requestLeaveRoom() {
     if (!remote_.isLeaveRoomVisible()) {
         return;
     }
+    if (remote_.requiresLeaveConfirmation()) {
+        remote_.setPendingResignConfirm();
+        return;
+    }
     client_.send("LEAVE_ROOM");
 }
 
 void WsMatchmaker::processPendingDialogs() {
-    if (!remote_.hasPendingInternalError()) {
+    if (remote_.hasPendingInternalError()) {
+        const InternalErrorContext ctx = remote_.pendingInternalError();
+        // Clear before showing so a re-entrant advance cannot stack dialogs.
+        remote_.clearPendingInternalError();
+        const InternalErrorDialogAction action =
+            showInternalErrorDialog(ctx.wasSeated, ctx.matchId);
+        if (action == InternalErrorDialogAction::Disconnect) {
+            remote_.userInitiatedDisconnect();
+        }
         return;
     }
-    const InternalErrorContext ctx = remote_.pendingInternalError();
-    // Clear before showing so a re-entrant advance cannot stack dialogs.
-    remote_.clearPendingInternalError();
-    const InternalErrorDialogAction action =
-        showInternalErrorDialog(ctx.wasSeated, ctx.matchId);
-    if (action == InternalErrorDialogAction::Disconnect) {
-        remote_.userInitiatedDisconnect();
+    if (!remote_.hasPendingResignConfirm()) {
+        return;
+    }
+    remote_.clearPendingResignConfirm();
+    const ResignConfirmDialogAction action = showResignConfirmDialog();
+    if (action == ResignConfirmDialogAction::ConfirmResign) {
+        client_.send("LEAVE_ROOM");
     }
 }
 

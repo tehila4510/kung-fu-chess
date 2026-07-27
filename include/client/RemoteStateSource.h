@@ -65,11 +65,17 @@ public:
     bool isPlayVisible() const;
     bool isRoomEntryVisible() const;
     bool isLeaveRoomVisible() const;
+    // True for seated players (W/B), including OpponentDisconnected; false for spectators.
+    bool requiresLeaveConfirmation() const;
+    bool isSpectating() const;
     void notePlayRequested();
 
     bool hasPendingInternalError() const;
     InternalErrorContext pendingInternalError() const;
     void clearPendingInternalError();
+    bool hasPendingResignConfirm() const;
+    void setPendingResignConfirm();
+    void clearPendingResignConfirm();
     // Closes the WebSocket and returns to lobby; does not auto-reconnect.
     void userInitiatedDisconnect();
 
@@ -98,6 +104,7 @@ private:
     std::string roomCode_;
     int opponentSecondsRemaining_ = 0;
     std::optional<InternalErrorContext> pendingInternalError_;
+    bool pendingResignConfirm_ = false;
 
     GameSnapshot snapshot_;
     std::vector<MotionView> motions_;

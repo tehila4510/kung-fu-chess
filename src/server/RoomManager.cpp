@@ -398,6 +398,103 @@ void RoomManager::removeSpectator(int matchId, ConnectionHdl hdl) {
     roomIt->second->removeSpectator(hdl);
 }
 
+RoomCommandResult RoomManager::leaveSpectator(ConnectionHdl hdl) {
+    RoomCommandResult result;
+    const ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr || client->state != ClientState::Viewer ||
+        client->matchId < 0) {
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    const int matchId = client->matchId;
+    auto roomIt = rooms_.find(matchId);
+    if (roomIt == rooms_.end()) {
+        registry_.clearSeat(hdl);
+        result.errorReason = "match_gone";
+        return result;
+    }
+
+    roomIt->second->removeSpectator(hdl);
+    registry_.clearSeat(hdl);
+    result.messages.push_back(
+        OutboundMessage{hdl, protocol::serializeRoomLeftJson()});
+    logInfo("Spectator", "Viewer left match " + std::to_string(matchId));
+    return result;
+}
+
+RoomCommandResult RoomManager::resignSeat(ConnectionHdl hdl) {
+    RoomCommandResult result;
+    const ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr || client->state != ClientState::Seated ||
+        client->matchId < 0) {
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    const int matchId = client->matchId;
+    const char resignColor = client->color;
+    auto roomIt = rooms_.find(matchId);
+    if (roomIt == rooms_.end()) {
+        result.errorReason = "match_gone";
+        return result;
+    }
+
+    MatchRoom& room = *roomIt->second;
+    if (room.session().engine().isGameOver()) {
+        result.errorReason = "match_gone";
+        return result;
+    }
+
+    if (resignColor != 'W' && resignColor != 'B') {
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    const char winner = (resignColor == 'W') ? 'B' : 'W';
+    if (room.hasSeatAwaitingReconnect()) {
+        room.clearDisconnectDeadlines();
+    }
+
+    room.session().endGame(winner, "player_resigned");
+    const auto events = room.session().drainEvents();
+    const std::string stateYou = protocol::serializeGameStateJson(
+        room.session().engine(), events, "ok", "you_resigned");
+    const std::string stateOpponent = protocol::serializeGameStateJson(
+        room.session().engine(), events, "ok", "opponent_resigned");
+    const std::string stateSpectator = protocol::serializeGameStateJson(
+        room.session().engine(), events, "ok", "player_resigned");
+
+    result.messages.push_back(OutboundMessage{hdl, stateYou});
+
+    const bool resignerIsWhite = resignColor == 'W';
+    if (resignerIsWhite) {
+        if (room.isBlackConnected()) {
+            result.messages.push_back(
+                OutboundMessage{room.blackHdl(), stateOpponent});
+        }
+    } else if (room.isWhiteConnected()) {
+        result.messages.push_back(
+            OutboundMessage{room.whiteHdl(), stateOpponent});
+    }
+
+    for (const ConnectionHdl& spectator : room.spectators()) {
+        if (registry_.getClient(spectator) != nullptr) {
+            result.messages.push_back(
+                OutboundMessage{spectator, stateSpectator});
+        }
+    }
+
+    finishEndedMatch(room, matchId, &result.messages);
+    {
+        std::ostringstream oss;
+        oss << "Match " << matchId << ": player resigned (" << resignColor
+            << "), winner " << winner;
+        logInfo("Match", oss.str());
+    }
+    return result;
+}
+
 std::vector<OutboundMessage> RoomManager::tearDownMatch(
     int matchId, ConnectionHdl exceptHdl) {
     std::vector<OutboundMessage> out;

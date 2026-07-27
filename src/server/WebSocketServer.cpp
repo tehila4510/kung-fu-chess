@@ -266,6 +266,15 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         }
 
         if (client->state == ClientState::Viewer) {
+            if (line == "LEAVE_ROOM") {
+                const RoomCommandResult left = roomManager_.leaveSpectator(hdl);
+                if (!left.errorReason.empty()) {
+                    sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
+                    return;
+                }
+                sendAll(left.messages);
+                return;
+            }
             if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
                 line.rfind("JOIN_ROOM", 0) == 0) {
                 sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
@@ -349,6 +358,16 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
 
         if (client->state != ClientState::Seated) {
             sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            return;
+        }
+
+        if (line == "LEAVE_ROOM") {
+            const RoomCommandResult resigned = roomManager_.resignSeat(hdl);
+            if (!resigned.errorReason.empty()) {
+                sendJson(hdl, protocol::serializeErrorJson(resigned.errorReason));
+                return;
+            }
+            sendAll(resigned.messages);
             return;
         }
 
