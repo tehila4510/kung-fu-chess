@@ -36,6 +36,10 @@ struct AuthOkPayload {
 struct WelcomePayload {
     char color = '?';
     std::string message;
+    std::string whiteUsername;
+    int whiteRating = 0;
+    std::string blackUsername;
+    int blackRating = 0;
 };
 
 struct RoomWaitingPayload {
@@ -50,6 +54,9 @@ struct RemoteStatePayload {
     std::vector<MotionView> motions;
     std::vector<RestView> rests;
     std::vector<GameEvent> events;
+    bool hasRatings = false;
+    int whiteRating = 0;
+    int blackRating = 0;
 };
 
 struct OpponentDisconnectedPayload {

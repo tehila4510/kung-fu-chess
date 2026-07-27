@@ -92,6 +92,12 @@ RemoteStatePayload parseState(const nlohmann::json& root) {
     if (root.contains("gameOver") && root["gameOver"].is_boolean()) {
         state.gameOver = root["gameOver"].get<bool>();
     }
+    if (root.contains("whiteRating") && root["whiteRating"].is_number_integer() &&
+        root.contains("blackRating") && root["blackRating"].is_number_integer()) {
+        state.hasRatings = true;
+        state.whiteRating = root["whiteRating"].get<int>();
+        state.blackRating = root["blackRating"].get<int>();
+    }
 
     if (root.contains("board") && root["board"].is_array()) {
         for (const auto& rowJson : root["board"]) {
@@ -239,6 +245,22 @@ RemoteMessage deserializeRemoteMessage(const std::string& jsonText) {
             message.welcome.color = colorFromJson(root.value("color", "?"));
             if (root.contains("message") && root["message"].is_string()) {
                 message.welcome.message = root["message"].get<std::string>();
+            }
+            if (root.contains("whiteUsername") && root["whiteUsername"].is_string()) {
+                message.welcome.whiteUsername =
+                    root["whiteUsername"].get<std::string>();
+            }
+            if (root.contains("whiteRating") &&
+                root["whiteRating"].is_number_integer()) {
+                message.welcome.whiteRating = root["whiteRating"].get<int>();
+            }
+            if (root.contains("blackUsername") && root["blackUsername"].is_string()) {
+                message.welcome.blackUsername =
+                    root["blackUsername"].get<std::string>();
+            }
+            if (root.contains("blackRating") &&
+                root["blackRating"].is_number_integer()) {
+                message.welcome.blackRating = root["blackRating"].get<int>();
             }
             return message;
         }

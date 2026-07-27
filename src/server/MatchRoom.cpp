@@ -52,11 +52,14 @@ const GameSession& MatchRoom::session() const {
 }
 
 void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                            ConnectionHdl black, const std::string& blackUser) {
+                            int whiteRating, ConnectionHdl black,
+                            const std::string& blackUser, int blackRating) {
     white_ = white;
     black_ = black;
     whiteUser_ = whiteUser;
     blackUser_ = blackUser;
+    whiteRating_ = whiteRating;
+    blackRating_ = blackRating;
     whiteConnected_ = true;
     blackConnected_ = true;
     whiteDeadline_.reset();
@@ -96,6 +99,14 @@ const std::string& MatchRoom::whiteUser() const {
 
 const std::string& MatchRoom::blackUser() const {
     return blackUser_;
+}
+
+int MatchRoom::whiteRating() const {
+    return whiteRating_;
+}
+
+int MatchRoom::blackRating() const {
+    return blackRating_;
 }
 
 void MatchRoom::addSpectator(ConnectionHdl hdl) {

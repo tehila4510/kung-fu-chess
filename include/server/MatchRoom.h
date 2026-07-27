@@ -62,6 +62,8 @@ private:
     ConnectionHdl black_;
     std::string whiteUser_;
     std::string blackUser_;
+    int whiteRating_ = 0;
+    int blackRating_ = 0;
     bool whiteConnected_ = false;
     bool blackConnected_ = false;
     std::optional<TimePoint> whiteDeadline_;
@@ -83,7 +85,8 @@ public:
     const GameSession& session() const;
 
     void seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                     ConnectionHdl black, const std::string& blackUser);
+                     int whiteRating, ConnectionHdl black,
+                     const std::string& blackUser, int blackRating);
     ConnectionHdl whiteHdl() const;
     ConnectionHdl blackHdl() const;
     bool hasWhite() const;
@@ -92,6 +95,8 @@ public:
     bool isBlackConnected() const;
     const std::string& whiteUser() const;
     const std::string& blackUser() const;
+    int whiteRating() const;
+    int blackRating() const;
 
     void addSpectator(ConnectionHdl hdl);
     bool removeSpectator(ConnectionHdl hdl);

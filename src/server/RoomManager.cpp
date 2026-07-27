@@ -1,5 +1,6 @@
 #include "server/RoomManager.h"
 
+#include "bus/GameEvent.h"
 #include "protocol/StateSerializer.h"
 #include "util/Logger.h"
 
@@ -174,6 +175,38 @@ std::string RoomManager::rejectIfNotAuthenticatedForRoom(
     return {};
 }
 
+void RoomManager::syncConnectedSeatRatings(const MatchRoom& room, int whiteRating,
+                                           int blackRating) {
+    if (room.isWhiteConnected()) {
+        ClientConn* white = registry_.getClient(room.whiteHdl());
+        if (white != nullptr) {
+            white->rating = whiteRating;
+        }
+    }
+    if (room.isBlackConnected()) {
+        ClientConn* black = registry_.getClient(room.blackHdl());
+        if (black != nullptr) {
+            black->rating = blackRating;
+        }
+    }
+}
+
+std::string RoomManager::serializeMatchState(
+    const MatchRoom& room, const std::vector<GameEvent>& events,
+    const std::string& status, const std::string& reason) {
+    int whiteRating = -1;
+    int blackRating = -1;
+    if (room.session().engine().isGameOver() && !room.whiteUser().empty() &&
+        !room.blackUser().empty()) {
+        whiteRating = users_.getRating(room.whiteUser());
+        blackRating = users_.getRating(room.blackUser());
+        syncConnectedSeatRatings(room, whiteRating, blackRating);
+    }
+    return protocol::serializeGameStateJson(room.session().engine(), events,
+                                            status, reason, whiteRating,
+                                            blackRating);
+}
+
 std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
                                                       ConnectionHdl black) {
     std::vector<OutboundMessage> out;
@@ -186,14 +219,19 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
     const int matchId = nextMatchId_++;
     auto room =
         std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
-    room->seatPlayers(white, whiteClient->username, black, blackClient->username);
+    room->seatPlayers(white, whiteClient->username, whiteClient->rating, black,
+                      blackClient->username, blackClient->rating);
 
     registry_.setSeated(white, matchId, 'W');
     registry_.setSeated(black, matchId, 'B');
 
     const auto events = room->session().drainEvents();
-    const std::string welcomeW = protocol::serializeWelcomeJson('W');
-    const std::string welcomeB = protocol::serializeWelcomeJson('B');
+    const std::string welcomeW = protocol::serializeWelcomeJson(
+        'W', whiteClient->username, whiteClient->rating, blackClient->username,
+        blackClient->rating);
+    const std::string welcomeB = protocol::serializeWelcomeJson(
+        'B', whiteClient->username, whiteClient->rating, blackClient->username,
+        blackClient->rating);
     const std::string stateW = protocol::serializeGameStateJson(
         room->session().engine(), events, "ok", "welcome");
     const std::string stateB = protocol::serializeGameStateJson(
@@ -301,8 +339,10 @@ RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
         registry_.setViewer(hdl, client->username, client->rating, room.matchId());
         room.addSpectator(hdl);
 
-        result.messages.push_back(
-            OutboundMessage{hdl, protocol::serializeWelcomeJson('?')});
+        result.messages.push_back(OutboundMessage{
+            hdl, protocol::serializeWelcomeJson(
+                     '?', room.whiteUser(), room.whiteRating(), room.blackUser(),
+                     room.blackRating())});
         result.messages.push_back(OutboundMessage{
             hdl, protocol::serializeGameStateJson(room.session().engine(), {},
                                                   "ok", "spectate")});
@@ -458,12 +498,12 @@ RoomCommandResult RoomManager::resignSeat(ConnectionHdl hdl) {
 
     room.session().endGame(winner, "player_resigned");
     const auto events = room.session().drainEvents();
-    const std::string stateYou = protocol::serializeGameStateJson(
-        room.session().engine(), events, "ok", "you_resigned");
-    const std::string stateOpponent = protocol::serializeGameStateJson(
-        room.session().engine(), events, "ok", "opponent_resigned");
-    const std::string stateSpectator = protocol::serializeGameStateJson(
-        room.session().engine(), events, "ok", "player_resigned");
+    const std::string stateYou =
+        serializeMatchState(room, events, "ok", "you_resigned");
+    const std::string stateOpponent =
+        serializeMatchState(room, events, "ok", "opponent_resigned");
+    const std::string stateSpectator =
+        serializeMatchState(room, events, "ok", "player_resigned");
 
     result.messages.push_back(OutboundMessage{hdl, stateYou});
 
@@ -590,8 +630,10 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         outcome.color = seat.color;
         outcome.messages.push_back(OutboundMessage{
             hdl, protocol::serializeAuthOkJson(username, rating, "player")});
-        outcome.messages.push_back(
-            OutboundMessage{hdl, protocol::serializeWelcomeJson(seat.color)});
+        outcome.messages.push_back(OutboundMessage{
+            hdl, protocol::serializeWelcomeJson(
+                     seat.color, room.whiteUser(), room.whiteRating(),
+                     room.blackUser(), room.blackRating())});
         outcome.messages.push_back(OutboundMessage{
             hdl, protocol::serializeGameStateJson(room.session().engine(), events,
                                                   "ok", "rebind")});
@@ -630,11 +672,11 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
     const SessionResult sessionResult =
         room.session().handleCommand(client->color, line);
     const std::string status = sessionResult.accepted ? "ok" : "rejected";
-    appendBroadcast(room,
-                    protocol::serializeGameStateJson(room.session().engine(),
-                                                     sessionResult.events, status,
-                                                     sessionResult.reason),
-                    result.messages);
+    appendBroadcast(
+        room,
+        serializeMatchState(room, sessionResult.events, status,
+                            sessionResult.reason),
+        result.messages);
     // Tear down after broadcast so ELO (from GameEnded) and final state go out first.
     if (room.session().engine().isGameOver() &&
         !room.hasSeatAwaitingReconnect()) {
@@ -658,11 +700,11 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
                     const char winner = room.remainingConnectedColor();
                     room.session().endGame(winner, "disconnect_timeout");
                     const auto events = room.session().drainEvents();
-                    appendBroadcast(room,
-                                    protocol::serializeGameStateJson(
-                                        room.session().engine(), events, "ok",
-                                        "disconnect_timeout"),
-                                    out);
+                    appendBroadcast(
+                        room,
+                        serializeMatchState(room, events, "ok",
+                                            "disconnect_timeout"),
+                        out);
                     clearConnectedSeats(room);
                 }
                 roomsToErase.push_back(matchId);
@@ -689,11 +731,10 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
 
         if (!sessionResult.events.empty() || hadMotion || hadRest || hasMotion ||
             hasRest) {
-            appendBroadcast(room,
-                            protocol::serializeGameStateJson(
-                                session.engine(), sessionResult.events, "ok",
-                                "tick"),
-                            out);
+            appendBroadcast(
+                room,
+                serializeMatchState(room, sessionResult.events, "ok", "tick"),
+                out);
         }
 
         // Normal win (both seats connected) or game-over during soft-disconnect.

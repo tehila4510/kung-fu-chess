@@ -34,7 +34,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
     std::shared_ptr<void> aliveW2;
     ConnectionHdl white = makeHdl(aliveW);
     ConnectionHdl black = makeHdl(aliveB);
-    room.seatPlayers(white, "alice", black, "bob");
+    room.seatPlayers(white, "alice", 1500, black, "bob", 1500);
 
     const auto now = std::chrono::steady_clock::now();
 

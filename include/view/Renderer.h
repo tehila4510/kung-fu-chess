@@ -42,6 +42,11 @@ struct HistoryHud {
     std::vector<std::string> black_lines;
     int white_score = 0;
     int black_score = 0;
+    // Empty name → color + SCORE only (lobby / offline).
+    std::string white_name;
+    int white_elo = 0;
+    std::string black_name;
+    int black_elo = 0;
     int panel_width = 0;
     int board_width = 0;
 };

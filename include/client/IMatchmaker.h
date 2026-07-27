@@ -20,6 +20,11 @@ public:
     virtual void processPendingDialogs() = 0;
     virtual std::string statusLine() const = 0;
     virtual std::string bannerText() const = 0;
+    // Empty names when not in a match (lobby / offline).
+    virtual std::string whiteSeatName() const = 0;
+    virtual int whiteSeatRating() const = 0;
+    virtual std::string blackSeatName() const = 0;
+    virtual int blackSeatRating() const = 0;
 };
 
 class NoOpMatchmaker : public IMatchmaker {
@@ -34,6 +39,10 @@ public:
     void processPendingDialogs() override;
     std::string statusLine() const override;
     std::string bannerText() const override;
+    std::string whiteSeatName() const override;
+    int whiteSeatRating() const override;
+    std::string blackSeatName() const override;
+    int blackSeatRating() const override;
 };
 
 class WebSocketClient;
@@ -53,6 +62,10 @@ public:
     void processPendingDialogs() override;
     std::string statusLine() const override;
     std::string bannerText() const override;
+    std::string whiteSeatName() const override;
+    int whiteSeatRating() const override;
+    std::string blackSeatName() const override;
+    int blackSeatRating() const override;
 
 private:
     WebSocketClient& client_;

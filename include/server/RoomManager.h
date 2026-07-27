@@ -16,6 +16,7 @@
 #include <vector>
 
 class Logger;
+struct GameEvent;
 
 struct OutboundMessage {
     ConnectionHdl hdl;
@@ -78,6 +79,12 @@ class RoomManager {
     void finishEndedMatch(MatchRoom& room, int matchId,
                           std::vector<OutboundMessage>* out);
     std::string rejectIfNotAuthenticatedForRoom(const ClientConn* client) const;
+    void syncConnectedSeatRatings(const MatchRoom& room, int whiteRating,
+                                  int blackRating);
+    std::string serializeMatchState(const MatchRoom& room,
+                                    const std::vector<GameEvent>& events,
+                                    const std::string& status,
+                                    const std::string& reason);
 
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,

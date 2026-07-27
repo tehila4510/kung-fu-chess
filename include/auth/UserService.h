@@ -21,6 +21,7 @@ public:
 
     void applyGameResult(const std::string& whiteUser, const std::string& blackUser,
                          char winnerColor);
+    int getRating(const std::string& username) const;
 };
 
 #endif

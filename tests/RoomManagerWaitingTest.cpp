@@ -270,6 +270,10 @@ TEST_CASE("RoomManager reject matrix and validation") {
                 protocol::deserializeRemoteMessage(message.payload);
             if (parsed.kind == protocol::RemoteMessageKind::Welcome) {
                 CHECK(parsed.welcome.color == '?');
+                CHECK(parsed.welcome.whiteUsername == "alice");
+                CHECK(parsed.welcome.blackUsername == "bob");
+                CHECK(parsed.welcome.whiteRating == 1500);
+                CHECK(parsed.welcome.blackRating == 1510);
             }
         }
     }
@@ -860,6 +864,22 @@ TEST_CASE("RoomManager seated resign tears down match") {
         const int bobAfter = f.users.loginOrRegister("bob", "pw").rating;
         CHECK(bobAfter > bobBefore);
         CHECK(aliceAfter < aliceBefore);
+
+        bool sawRatings = false;
+        for (const auto& message : result.messages) {
+            if (!sameHdl(message.hdl, f.host)) {
+                continue;
+            }
+            const protocol::RemoteMessage parsed =
+                protocol::deserializeRemoteMessage(message.payload);
+            if (parsed.kind == protocol::RemoteMessageKind::State &&
+                parsed.state.hasRatings) {
+                CHECK(parsed.state.whiteRating == aliceAfter);
+                CHECK(parsed.state.blackRating == bobAfter);
+                sawRatings = true;
+            }
+        }
+        CHECK(sawRatings);
 
         CHECK(f.rooms.createWaitingRoom(f.fourth, "RES1").errorReason.empty());
         CHECK(f.registry.getClient(f.fourth)->state == ClientState::WaitingInRoom);

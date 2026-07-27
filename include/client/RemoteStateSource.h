@@ -62,6 +62,10 @@ public:
     const std::string& statusLine() const;
     const std::string& bannerText() const;
     const std::string& roomCode() const;
+    const std::string& whiteUsername() const;
+    int whiteRating() const;
+    const std::string& blackUsername() const;
+    int blackRating() const;
     bool isPlayVisible() const;
     bool isRoomEntryVisible() const;
     bool isLeaveRoomVisible() const;
@@ -102,6 +106,10 @@ private:
     std::string statusLine_;
     std::string bannerText_;
     std::string roomCode_;
+    std::string whiteUsername_;
+    int whiteRating_ = 0;
+    std::string blackUsername_;
+    int blackRating_ = 0;
     int opponentSecondsRemaining_ = 0;
     std::optional<InternalErrorContext> pendingInternalError_;
     bool pendingResignConfirm_ = false;

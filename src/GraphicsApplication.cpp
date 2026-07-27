@@ -268,6 +268,10 @@ int GraphicsApplication::run() {
         history_hud.black_score = history_.blackScore();
         history_hud.white_lines = formatHistoryLines(history_.whiteEntries());
         history_hud.black_lines = formatHistoryLines(history_.blackEntries());
+        history_hud.white_name = matchmaker_.whiteSeatName();
+        history_hud.white_elo = matchmaker_.whiteSeatRating();
+        history_hud.black_name = matchmaker_.blackSeatName();
+        history_hud.black_elo = matchmaker_.blackSeatRating();
 
         view::UiChrome ui;
         ui.show_play_button = matchmaker_.isPlayVisible();

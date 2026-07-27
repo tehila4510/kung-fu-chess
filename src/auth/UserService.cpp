@@ -68,3 +68,7 @@ void UserService::applyGameResult(const std::string& whiteUser,
         std::cout << oss.str() << '\n';
     }
 }
+
+int UserService::getRating(const std::string& username) const {
+    return repo_.getRating(username);
+}

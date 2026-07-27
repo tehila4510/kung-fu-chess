@@ -47,15 +47,24 @@ void drawOverlay(Img& frame, const CellOverlay& overlay) {
     frame.draw_solid_disc(overlay.center_x, overlay.center_y, overlay.radius, kBlack);
 }
 
-void drawHistoryColumn(Img& frame, int panel_x, int panel_w, const char* title,
-                       int score, const std::vector<std::string>& lines) {
+void drawHistoryColumn(Img& frame, int panel_x, int panel_w, const char* colorTitle,
+                       const std::string& playerName, int elo, int score,
+                       const std::vector<std::string>& lines) {
     if (panel_w <= 0) {
         return;
     }
-    frame.put_text(title, panel_x + 12, 28, 0.55, kWhite, 1);
-    frame.put_text("SCORE: " + std::to_string(score), panel_x + 12, 52, 0.45,
+    frame.put_text(colorTitle, panel_x + 12, 28, 0.55, kWhite, 1);
+    int y = 52;
+    if (!playerName.empty()) {
+        frame.put_text(playerName, panel_x + 12, y, 0.45, kPanelText, 1);
+        y += 22;
+        frame.put_text("ELO: " + std::to_string(elo), panel_x + 12, y, 0.42,
+                       kPanelText, 1);
+        y += 22;
+    }
+    frame.put_text("SCORE: " + std::to_string(score), panel_x + 12, y, 0.45,
                    kPanelText, 1);
-    int y = 80;
+    y += 28;
     const int line_step = 18;
     for (const std::string& line : lines) {
         if (y > frame.height() - 12) {
@@ -94,9 +103,11 @@ int Renderer::showFrame(const std::vector<PlacedSprite>& sprites,
 
     if (history.panel_width > 0 && history.board_width > 0) {
         drawHistoryColumn(frame, 0, history.panel_width, "WHITE",
+                          history.white_name, history.white_elo,
                           history.white_score, history.white_lines);
         drawHistoryColumn(frame, history.panel_width + history.board_width,
-                          history.panel_width, "BLACK", history.black_score,
+                          history.panel_width, "BLACK", history.black_name,
+                          history.black_elo, history.black_score,
                           history.black_lines);
     }
 

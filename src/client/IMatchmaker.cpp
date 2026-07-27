@@ -37,6 +37,22 @@ std::string NoOpMatchmaker::bannerText() const {
     return "";
 }
 
+std::string NoOpMatchmaker::whiteSeatName() const {
+    return "";
+}
+
+int NoOpMatchmaker::whiteSeatRating() const {
+    return 0;
+}
+
+std::string NoOpMatchmaker::blackSeatName() const {
+    return "";
+}
+
+int NoOpMatchmaker::blackSeatRating() const {
+    return 0;
+}
+
 WsMatchmaker::WsMatchmaker(WebSocketClient& client, RemoteStateSource& remote)
     : client_(client), remote_(remote) {}
 
@@ -117,6 +133,22 @@ std::string WsMatchmaker::statusLine() const {
 
 std::string WsMatchmaker::bannerText() const {
     return remote_.bannerText();
+}
+
+std::string WsMatchmaker::whiteSeatName() const {
+    return remote_.whiteUsername();
+}
+
+int WsMatchmaker::whiteSeatRating() const {
+    return remote_.whiteRating();
+}
+
+std::string WsMatchmaker::blackSeatName() const {
+    return remote_.blackUsername();
+}
+
+int WsMatchmaker::blackSeatRating() const {
+    return remote_.blackRating();
 }
 
 }  // namespace client

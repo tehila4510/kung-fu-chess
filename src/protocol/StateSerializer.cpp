@@ -31,7 +31,8 @@ std::string restKindToString(RestKind kind) {
 std::string serializeGameStateJson(const GameEngine& engine,
                                    const std::vector<GameEvent>& events,
                                    const std::string& status,
-                                   const std::string& reason) {
+                                   const std::string& reason, int whiteRating,
+                                   int blackRating) {
     const GameSnapshot snap = engine.snapshot();
     const int rows = engine.rowCount();
 
@@ -75,6 +76,12 @@ std::string serializeGameStateJson(const GameEngine& engine,
         { "rests", rests },
         { "events", eventArr }
     };
+    if (whiteRating >= 0) {
+        root["whiteRating"] = whiteRating;
+    }
+    if (blackRating >= 0) {
+        root["blackRating"] = blackRating;
+    }
     return root.dump();
 }
 
@@ -97,11 +104,18 @@ std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId) {
     return root.dump();
 }
 
-std::string serializeWelcomeJson(char assignedColor) {
+std::string serializeWelcomeJson(char assignedColor,
+                                 const std::string& whiteUsername, int whiteRating,
+                                 const std::string& blackUsername,
+                                 int blackRating) {
     nlohmann::json root = {
         { "type", "welcome" },
         { "color", std::string(1, assignedColor) },
-        { "message", "assigned_seat" }
+        { "message", "assigned_seat" },
+        { "whiteUsername", whiteUsername },
+        { "whiteRating", whiteRating },
+        { "blackUsername", blackUsername },
+        { "blackRating", blackRating }
     };
     return root.dump();
 }

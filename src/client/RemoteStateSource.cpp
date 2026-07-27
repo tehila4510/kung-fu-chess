@@ -96,6 +96,22 @@ const std::string& RemoteStateSource::roomCode() const {
     return roomCode_;
 }
 
+const std::string& RemoteStateSource::whiteUsername() const {
+    return whiteUsername_;
+}
+
+int RemoteStateSource::whiteRating() const {
+    return whiteRating_;
+}
+
+const std::string& RemoteStateSource::blackUsername() const {
+    return blackUsername_;
+}
+
+int RemoteStateSource::blackRating() const {
+    return blackRating_;
+}
+
 bool RemoteStateSource::isPlayVisible() const {
     return phase_ == MatchPhase::Lobby || phase_ == MatchPhase::Disconnected;
 }
@@ -126,6 +142,10 @@ void RemoteStateSource::notePlayRequested() {
         phase_ = MatchPhase::Searching;
         bannerText_.clear();
         roomCode_.clear();
+        whiteUsername_.clear();
+        whiteRating_ = 0;
+        blackUsername_.clear();
+        blackRating_ = 0;
         statusLine_ = "Searching for opponent...";
     }
 }
@@ -179,6 +199,10 @@ void RemoteStateSource::enterLobbyStatus() {
     assignedColor_ = '?';
     bannerText_.clear();
     roomCode_.clear();
+    whiteUsername_.clear();
+    whiteRating_ = 0;
+    blackUsername_.clear();
+    blackRating_ = 0;
     opponentSecondsRemaining_ = 0;
     pendingResignConfirm_ = false;
     clearBoardCache();
@@ -256,6 +280,10 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
         case protocol::RemoteMessageKind::RoomWaiting:
             phase_ = MatchPhase::WaitingInRoom;
             roomCode_ = message.roomWaiting.code;
+            whiteUsername_.clear();
+            whiteRating_ = 0;
+            blackUsername_.clear();
+            blackRating_ = 0;
             bannerText_ = "Room code: " + roomCode_;
             statusLine_ = "Room code: " + roomCode_ +
                           " — waiting. Click LEAVE (left panel) to cancel.";
@@ -270,6 +298,10 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             bannerText_.clear();
             roomCode_.clear();
             opponentSecondsRemaining_ = 0;
+            whiteUsername_ = message.welcome.whiteUsername;
+            whiteRating_ = message.welcome.whiteRating;
+            blackUsername_ = message.welcome.blackUsername;
+            blackRating_ = message.welcome.blackRating;
             statusLine_ = "Seated as " + std::string(1, assignedColor_) +
                           ". Waiting for board...";
             break;
@@ -284,6 +316,15 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             snapshot_ = message.state.snapshot;
             motions_ = message.state.motions;
             rests_ = message.state.rests;
+            if (message.state.hasRatings) {
+                whiteRating_ = message.state.whiteRating;
+                blackRating_ = message.state.blackRating;
+                if (assignedColor_ == 'W') {
+                    rating_ = whiteRating_;
+                } else if (assignedColor_ == 'B') {
+                    rating_ = blackRating_;
+                }
+            }
             if (message.state.status == "rejected") {
                 const std::string& reason = message.state.reason.empty()
                                                 ? "unknown"

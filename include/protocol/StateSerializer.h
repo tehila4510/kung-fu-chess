@@ -12,14 +12,17 @@ namespace protocol {
 std::string serializeGameStateJson(const GameEngine& engine,
                                    const std::vector<GameEvent>& events,
                                    const std::string& status,
-                                   const std::string& reason);
+                                   const std::string& reason,
+                                   int whiteRating = -1, int blackRating = -1);
 
 std::string serializeErrorJson(const std::string& reason);
 
 // Catch-only recoverable error for client Try Again / Disconnect dialog.
 std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId);
 
-std::string serializeWelcomeJson(char assignedColor);
+std::string serializeWelcomeJson(char assignedColor,
+                                 const std::string& whiteUsername, int whiteRating,
+                                 const std::string& blackUsername, int blackRating);
 
 std::string serializeAuthRequiredJson();
 
