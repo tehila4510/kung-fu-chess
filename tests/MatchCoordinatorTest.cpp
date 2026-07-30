@@ -4,6 +4,7 @@
 #include "server/MatchQueue.h"
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 
 using Clock = std::chrono::steady_clock;
@@ -22,10 +23,11 @@ bool sameHdl(ConnectionHdl a, ConnectionHdl b) {
 
 ConnectionHdl registerAuth(ConnectionRegistry& registry,
                            std::shared_ptr<void>& alive,
-                           const std::string& username, int rating) {
+                           const std::string& username, int rating,
+                           std::int64_t userId) {
     ConnectionHdl hdl = makeHdl(alive);
     registry.registerConnection(hdl);
-    registry.setAuthenticated(hdl, username, rating);
+    registry.setAuthenticated(hdl, username, rating, userId);
     return hdl;
 }
 
@@ -64,7 +66,7 @@ TEST_CASE("MatchCoordinator play rejects invalid states") {
 
     SUBCASE("already Queued") {
         std::shared_ptr<void> alive;
-        ConnectionHdl hdl = registerAuth(registry, alive, "q", 1500);
+        ConnectionHdl hdl = registerAuth(registry, alive, "q", 1500, 1);
         REQUIRE(coordinator.play(hdl).kind == MatchPlayResult::Kind::Searching);
         const MatchPlayResult again = coordinator.play(hdl);
         CHECK(again.kind == MatchPlayResult::Kind::Rejected);
@@ -76,7 +78,7 @@ TEST_CASE("MatchCoordinator play alone yields Searching") {
     ConnectionRegistry registry;
     MatchCoordinator coordinator(registry);
     std::shared_ptr<void> alive;
-    ConnectionHdl hdl = registerAuth(registry, alive, "solo", 1500);
+    ConnectionHdl hdl = registerAuth(registry, alive, "solo", 1500, 1);
 
     const MatchPlayResult result = coordinator.play(hdl);
     CHECK(result.kind == MatchPlayResult::Kind::Searching);
@@ -89,8 +91,8 @@ TEST_CASE("MatchCoordinator play matches two compatible waiters") {
     MatchCoordinator coordinator(registry);
     std::shared_ptr<void> aliveW;
     std::shared_ptr<void> aliveB;
-    ConnectionHdl first = registerAuth(registry, aliveW, "white_waiter", 1500);
-    ConnectionHdl second = registerAuth(registry, aliveB, "black_joiner", 1550);
+    ConnectionHdl first = registerAuth(registry, aliveW, "white_waiter", 1500, 1);
+    ConnectionHdl second = registerAuth(registry, aliveB, "black_joiner", 1550, 2);
 
     REQUIRE(coordinator.play(first).kind == MatchPlayResult::Kind::Searching);
     const MatchPlayResult result = coordinator.play(second);
@@ -111,7 +113,7 @@ TEST_CASE("MatchCoordinator expire after timeout") {
     ConnectionRegistry registry;
     MatchCoordinator coordinator(registry);
     std::shared_ptr<void> alive;
-    ConnectionHdl hdl = registerAuth(registry, alive, "late", 1500);
+    ConnectionHdl hdl = registerAuth(registry, alive, "late", 1500, 1);
 
     REQUIRE(coordinator.play(hdl).kind == MatchPlayResult::Kind::Searching);
     CHECK(registry.getClient(hdl)->state == ClientState::Queued);
@@ -130,8 +132,8 @@ TEST_CASE("MatchCoordinator removeFromQueue drops waiter") {
     MatchCoordinator coordinator(registry);
     std::shared_ptr<void> aliveA;
     std::shared_ptr<void> aliveB;
-    ConnectionHdl first = registerAuth(registry, aliveA, "gone", 1500);
-    ConnectionHdl second = registerAuth(registry, aliveB, "later", 1500);
+    ConnectionHdl first = registerAuth(registry, aliveA, "gone", 1500, 1);
+    ConnectionHdl second = registerAuth(registry, aliveB, "later", 1500, 2);
 
     REQUIRE(coordinator.play(first).kind == MatchPlayResult::Kind::Searching);
     const MatchQueue::PlayerId firstId = registry.getClient(first)->playerId;

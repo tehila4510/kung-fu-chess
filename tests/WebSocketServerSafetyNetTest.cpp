@@ -52,9 +52,9 @@ TEST_CASE("WebSocketServer onMessage safety net survives injected throw") {
     ConnectionHdl b = makeHdl(aliveB);
 
     registry.registerConnection(a);
-    registry.setAuthenticated(a, "alice", 1200);
+    registry.setAuthenticated(a, "alice", 1200, 1);
     registry.registerConnection(b);
-    registry.setAuthenticated(b, "bob", 1200);
+    registry.setAuthenticated(b, "bob", 1200, 2);
 
     CHECK_NOTHROW(
         WebSocketServerTestPeer::invokeOnMessage(server, a, "__TEST_THROW__"));
@@ -80,9 +80,9 @@ TEST_CASE("WebSocketServer onClose safety net survives injected throw") {
     ConnectionHdl keeper = makeHdl(aliveKeep);
 
     registry.registerConnection(thrower);
-    registry.setAuthenticated(thrower, "__TEST_THROW_ON_CLOSE__", 1000);
+    registry.setAuthenticated(thrower, "__TEST_THROW_ON_CLOSE__", 1000, 3);
     registry.registerConnection(keeper);
-    registry.setAuthenticated(keeper, "keeper", 1000);
+    registry.setAuthenticated(keeper, "keeper", 1000, 4);
 
     const std::size_t before = registry.size();
     CHECK(before == 2);

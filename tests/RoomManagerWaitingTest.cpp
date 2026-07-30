@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -24,9 +25,9 @@ ConnectionHdl makeHdl(std::shared_ptr<void>& alive) {
 }
 
 void auth(ConnectionRegistry& registry, ConnectionHdl hdl, const std::string& user,
-          int rating) {
+          int rating, std::int64_t userId) {
     registry.registerConnection(hdl);
-    registry.setAuthenticated(hdl, user, rating);
+    registry.setAuthenticated(hdl, user, rating, userId);
 }
 
 std::string roomWaitingCode(const std::vector<OutboundMessage>& messages) {
@@ -87,11 +88,11 @@ struct RoomFixture {
     ConnectionHdl fifth = makeHdl(aliveE);
 
     RoomFixture() {
-        auth(registry, host, "alice", 1500);
-        auth(registry, guest, "bob", 1510);
-        auth(registry, third, "carol", 1520);
-        auth(registry, fourth, "dave", 1530);
-        auth(registry, fifth, "erin", 1540);
+        auth(registry, host, "alice", 1500, 1);
+        auth(registry, guest, "bob", 1510, 2);
+        auth(registry, third, "carol", 1520, 3);
+        auth(registry, fourth, "dave", 1530, 4);
+        auth(registry, fifth, "erin", 1540, 5);
     }
 };
 
@@ -661,7 +662,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         std::shared_ptr<void> aliveNew;
         ConnectionHdl host2 = makeHdl(aliveNew);
         f.registry.registerConnection(host2);
-        const RebindOutcome rebound = f.rooms.tryRebind("alice", host2, 1500);
+        const RebindOutcome rebound = f.rooms.tryRebind("alice", host2, 1500, 1);
         CHECK(rebound.ok);
         CHECK(rebound.color == 'W');
         CHECK(messagesContainFor(rebound.messages, f.guest,

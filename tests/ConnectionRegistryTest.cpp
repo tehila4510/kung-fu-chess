@@ -11,6 +11,10 @@ ConnectionHdl makeHdl(std::shared_ptr<void>& alive) {
     return alive;
 }
 
+bool sameHdl(ConnectionHdl a, ConnectionHdl b) {
+    return !a.owner_before(b) && !b.owner_before(a);
+}
+
 }  // namespace
 
 TEST_CASE("ConnectionRegistry registerConnection") {
@@ -27,6 +31,7 @@ TEST_CASE("ConnectionRegistry registerConnection") {
     CHECK(client->playerId == id);
     CHECK(client->username.empty());
     CHECK(client->rating == 0);
+    CHECK(client->userId == 0);
     CHECK(client->matchId == -1);
     CHECK(client->color == '?');
 
@@ -64,12 +69,15 @@ TEST_CASE("ConnectionRegistry setAuthenticated") {
     ConnectionHdl hdl = makeHdl(alive);
     registry.registerConnection(hdl);
 
-    registry.setAuthenticated(hdl, "alice", 1500);
+    registry.setAuthenticated(hdl, "alice", 1500, 42);
     const ClientConn* client = registry.getClient(hdl);
     REQUIRE(client != nullptr);
     CHECK(client->state == ClientState::Authenticated);
     CHECK(client->username == "alice");
     CHECK(client->rating == 1500);
+    CHECK(client->userId == 42);
+    REQUIRE(registry.hdlForUserId(42).has_value());
+    CHECK(sameHdl(*registry.hdlForUserId(42), hdl));
 }
 
 TEST_CASE("ConnectionRegistry setViewer") {
@@ -103,7 +111,7 @@ TEST_CASE("ConnectionRegistry usernameAlreadyConnected") {
     registry.registerConnection(pendingHdl);
     registry.registerConnection(authHdl);
     // pendingHdl stays PendingAuth (skipped by usernameAlreadyConnected).
-    registry.setAuthenticated(authHdl, "carol", 1400);
+    registry.setAuthenticated(authHdl, "carol", 1400, 3);
 
     CHECK(registry.usernameAlreadyConnected("carol"));
     CHECK_FALSE(registry.usernameAlreadyConnected("nobody"));
@@ -132,22 +140,22 @@ TEST_CASE("ConnectionRegistry seatedCount") {
     registry.registerConnection(seated1);
     registry.registerConnection(seated2);
 
-    registry.setAuthenticated(queued, "q", 1000);
+    registry.setAuthenticated(queued, "q", 1000, 10);
     registry.setQueued(queued);
     registry.setViewer(viewer, "v", 1000);
-    registry.setAuthenticated(seated1, "s1", 1000);
+    registry.setAuthenticated(seated1, "s1", 1000, 11);
     registry.setSeated(seated1, 1, 'W');
 
     CHECK(registry.seatedCount() == 1);
 
-    registry.setAuthenticated(seated2, "s2", 1000);
+    registry.setAuthenticated(seated2, "s2", 1000, 12);
     registry.setSeated(seated2, 1, 'B');
     CHECK(registry.seatedCount() == 2);
 
     std::shared_ptr<void> a6;
     ConnectionHdl seated3 = makeHdl(a6);
     registry.registerConnection(seated3);
-    registry.setAuthenticated(seated3, "s3", 1000);
+    registry.setAuthenticated(seated3, "s3", 1000, 13);
     registry.setSeated(seated3, 2, 'W');
     CHECK(registry.seatedCount() == 3);
 }
@@ -157,7 +165,7 @@ TEST_CASE("ConnectionRegistry setQueued and setAuthenticatedFromQueue") {
     std::shared_ptr<void> alive;
     ConnectionHdl hdl = makeHdl(alive);
     registry.registerConnection(hdl);
-    registry.setAuthenticated(hdl, "dave", 1550);
+    registry.setAuthenticated(hdl, "dave", 1550, 20);
 
     registry.setQueued(hdl);
     REQUIRE(registry.getClient(hdl)->state == ClientState::Queued);
@@ -177,7 +185,7 @@ TEST_CASE("ConnectionRegistry WaitingInRoom helpers") {
     std::shared_ptr<void> alive;
     ConnectionHdl hdl = makeHdl(alive);
     registry.registerConnection(hdl);
-    registry.setAuthenticated(hdl, "host", 1400);
+    registry.setAuthenticated(hdl, "host", 1400, 30);
 
     registry.setWaitingInRoom(hdl, "ABC123");
     const ClientConn* waiting = registry.getClient(hdl);
@@ -208,7 +216,7 @@ TEST_CASE("ConnectionRegistry setSeated and clearSeat") {
     std::shared_ptr<void> alive;
     ConnectionHdl hdl = makeHdl(alive);
     registry.registerConnection(hdl);
-    registry.setAuthenticated(hdl, "erin", 1700);
+    registry.setAuthenticated(hdl, "erin", 1700, 40);
 
     registry.setSeated(hdl, 7, 'B');
     const ClientConn* seated = registry.getClient(hdl);
@@ -238,7 +246,7 @@ TEST_CASE("ConnectionRegistry two independent connections") {
     const MatchQueue::PlayerId idB = registry.registerConnection(hdlB);
     CHECK(idA != idB);
 
-    registry.setAuthenticated(hdlA, "alpha", 1100);
+    registry.setAuthenticated(hdlA, "alpha", 1100, 50);
     registry.setViewer(hdlB, "beta", 2200);
 
     const ClientConn* a = registry.getClient(hdlA);

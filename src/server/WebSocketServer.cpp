@@ -211,7 +211,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         }
 
         const RebindOutcome rebind =
-            roomManager_.tryRebind(auth.username, hdl, auth.rating);
+            roomManager_.tryRebind(auth.username, hdl, auth.rating, auth.userId);
         if (rebind.ok) {
             sendAll(rebind.messages);
             std::ostringstream oss;
@@ -229,7 +229,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         // Always Authenticated after AUTH so CREATE_ROOM / JOIN_ROOM / PLAY can
         // return real room/matchmaking errors. Spectators join later via
         // JOIN_ROOM on a live code (Viewer + MatchRoom spectator list).
-        registry_.setAuthenticated(hdl, auth.username, auth.rating);
+        registry_.setAuthenticated(hdl, auth.username, auth.rating, auth.userId);
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
         std::ostringstream oss;

@@ -604,7 +604,8 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
 }
 
 RebindOutcome RoomManager::tryRebind(const std::string& username,
-                                     ConnectionHdl hdl, int rating) {
+                                     ConnectionHdl hdl, int rating,
+                                     std::int64_t userId) {
     RebindOutcome outcome;
     if (username.empty()) {
         return outcome;
@@ -621,7 +622,7 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
             continue;
         }
 
-        registry_.setAuthenticated(hdl, username, rating);
+        registry_.setAuthenticated(hdl, username, rating, userId);
         registry_.setSeated(hdl, room.matchId(), seat.color);
 
         const auto events = room.session().drainEvents();

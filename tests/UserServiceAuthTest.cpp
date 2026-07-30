@@ -17,6 +17,7 @@ TEST_CASE("UserService login / register / bad password") {
         CHECK(created.reason == "registered");
         CHECK(created.rating == elo::configuredInitialRating());
         CHECK(created.rating == 1200);
+        CHECK(created.userId > 0);
     }
 
     SUBCASE("wrong password is bad_password and grants no session") {
@@ -25,14 +26,18 @@ TEST_CASE("UserService login / register / bad password") {
         CHECK_FALSE(bad.ok);
         CHECK(bad.reason == "bad_password");
         CHECK(bad.rating == 0);
+        CHECK(bad.userId == 0);
     }
 
     SUBCASE("correct password returns stored rating") {
-        REQUIRE(users.loginOrRegister("bob", "pw").ok);
+        const AuthResult registered = users.loginOrRegister("bob", "pw");
+        REQUIRE(registered.ok);
         const AuthResult ok = users.loginOrRegister("bob", "pw");
         CHECK(ok.ok);
         CHECK(ok.reason == "ok");
         CHECK(ok.rating == 1200);
+        CHECK(ok.userId == registered.userId);
+        CHECK(ok.userId > 0);
     }
 }
 

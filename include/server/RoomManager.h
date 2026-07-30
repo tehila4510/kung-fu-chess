@@ -8,6 +8,7 @@
 #include "server/MatchRoom.h"
 
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -109,7 +110,7 @@ public:
     SoftDisconnectOutcome markSeatDisconnected(int matchId, ConnectionHdl hdl,
                                                TimePoint now);
     RebindOutcome tryRebind(const std::string& username, ConnectionHdl hdl,
-                            int rating);
+                            int rating, std::int64_t userId);
     RoomCommandResult handleSeatedCommand(ConnectionHdl hdl,
                                           const std::string& line);
     std::vector<OutboundMessage> tickAll(int ms);

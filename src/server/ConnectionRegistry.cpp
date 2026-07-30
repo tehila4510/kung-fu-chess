@@ -14,6 +14,9 @@ void ConnectionRegistry::removeConnection(ConnectionHdl hdl) {
         return;
     }
     playerToHdl_.erase(clientIt->second.playerId);
+    if (clientIt->second.userId != 0) {
+        userToHdl_.erase(clientIt->second.userId);
+    }
     clients_.erase(clientIt);
 }
 
@@ -37,6 +40,18 @@ std::optional<ConnectionHdl> ConnectionRegistry::hdlForPlayer(
     MatchQueue::PlayerId id) const {
     auto it = playerToHdl_.find(id);
     if (it == playerToHdl_.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+std::optional<ConnectionHdl> ConnectionRegistry::hdlForUserId(
+    std::int64_t userId) const {
+    if (userId == 0) {
+        return std::nullopt;
+    }
+    auto it = userToHdl_.find(userId);
+    if (it == userToHdl_.end()) {
         return std::nullopt;
     }
     return it->second;
@@ -71,17 +86,24 @@ std::size_t ConnectionRegistry::size() const {
 
 void ConnectionRegistry::setAuthenticated(ConnectionHdl hdl,
                                           const std::string& username,
-                                          int rating) {
+                                          int rating, std::int64_t userId) {
     ClientConn* client = getClient(hdl);
     if (client == nullptr) {
         return;
     }
+    if (client->userId != 0 && client->userId != userId) {
+        userToHdl_.erase(client->userId);
+    }
     client->username = username;
     client->rating = rating;
+    client->userId = userId;
     client->state = ClientState::Authenticated;
     client->matchId = -1;
     client->color = '?';
     client->roomCode.clear();
+    if (userId != 0) {
+        userToHdl_[userId] = hdl;
+    }
 }
 
 void ConnectionRegistry::setViewer(ConnectionHdl hdl, const std::string& username,

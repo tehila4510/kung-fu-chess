@@ -16,6 +16,7 @@
 #include <websocketpp/common/connection_hdl.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -36,17 +37,19 @@ struct ClientConn {
     ClientState state = ClientState::PendingAuth;
     std::string username;
     int rating = 0;
+    std::int64_t userId = 0;
     MatchQueue::PlayerId playerId = -1;
     int matchId = -1;
     char color = '?';
     std::string roomCode;
 };
 
-// Owns connection → client records and PlayerId ↔ ConnectionHdl maps.
+// Owns connection → client records and PlayerId / userId ↔ ConnectionHdl maps.
 // No send, no auth credentials, no matchmaking queue.
 class ConnectionRegistry {
     std::map<ConnectionHdl, ClientConn, std::owner_less<ConnectionHdl>> clients_;
     std::unordered_map<MatchQueue::PlayerId, ConnectionHdl> playerToHdl_;
+    std::unordered_map<std::int64_t, ConnectionHdl> userToHdl_;
     MatchQueue::PlayerId nextPlayerId_ = 1;
 
 public:
@@ -56,11 +59,13 @@ public:
     ClientConn* getClient(ConnectionHdl hdl);
     const ClientConn* getClient(ConnectionHdl hdl) const;
     std::optional<ConnectionHdl> hdlForPlayer(MatchQueue::PlayerId id) const;
+    std::optional<ConnectionHdl> hdlForUserId(std::int64_t userId) const;
     bool usernameAlreadyConnected(const std::string& username) const;
     int seatedCount() const;
     std::size_t size() const;
 
-    void setAuthenticated(ConnectionHdl hdl, const std::string& username, int rating);
+    void setAuthenticated(ConnectionHdl hdl, const std::string& username,
+                          int rating, std::int64_t userId);
     // matchId >= 0 attaches a live-match spectator; -1 is a non-match Viewer stub.
     void setViewer(ConnectionHdl hdl, const std::string& username, int rating,
                    int matchId = -1);

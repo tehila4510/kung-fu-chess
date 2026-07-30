@@ -43,6 +43,10 @@ TEST_CASE("PostgresUserRepository register login elo (gated)") {
     const AuthResult login = users.loginOrRegister(white, "pw");
     CHECK(login.ok);
     CHECK(login.reason == "ok");
+    CHECK(login.userId > 0);
+    CHECK(login.userId == createdW.userId);
+    CHECK(createdB.userId > 0);
+    CHECK(createdB.userId != createdW.userId);
 
     const int wBefore = repo.getRating(white);
     const int bBefore = repo.getRating(black);

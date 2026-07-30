@@ -3,6 +3,7 @@
 
 #include "auth/UserService.h"
 
+#include <cstdint>
 #include <string>
 
 struct AuthCommandResult {
@@ -10,6 +11,7 @@ struct AuthCommandResult {
     std::string reason;
     std::string username;
     int rating = 0;
+    std::int64_t userId = 0;
 };
 
 // Parses AUTH wire lines and delegates to UserService. No JSON / WebSocket.

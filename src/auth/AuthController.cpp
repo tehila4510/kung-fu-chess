@@ -32,5 +32,6 @@ AuthCommandResult AuthController::handle(const std::string& line) {
     result.reason = auth.reason;
     result.username = username;
     result.rating = auth.rating;
+    result.userId = auth.userId;
     return result;
 }

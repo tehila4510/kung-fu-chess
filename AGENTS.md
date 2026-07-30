@@ -49,7 +49,8 @@ CMakeLists.txt   optional CMake build
 > AUTH always authenticates as player (no auto-Viewer when two seats are filled) so
 > JOIN/CREATE return real room errors.
 > Users/ratings in PostgreSQL via `AuthController` → `UserService` → `IUserRepository` (`PostgresUserRepository`);
-> per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
+> `users`: `username` TEXT PK; `user_id BIGSERIAL` UNIQUE (`users_user_id_uidx`) for stable Redis identity
+> (existing DBs: `ALTER … ADD COLUMN IF NOT EXISTS`). Per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
 > Graphics online path: `client_main` (online-only client; no `GameEngine`) defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap`, then `RemoteStateSource` + Play + `RemoteBoardInput` for seated moves (`WMe2e4`). Local/offline play uses `KungFuChess.exe` (console stdin + full engine). `RuleEngine` is shared via `libkfc_rules` (same source, linked per target).
 > Seated disconnect: server keeps the seat for 20s; opponent sees countdown and the match freezes (`awaiting_reconnect`). Same-username re-AUTH rebinds the seat; timeout auto-resigns via `GameEnded(disconnect_timeout)` (ELO). Graphics auto-reconnects with retained credentials (`Reconnecting` phase); Play is only for fresh matchmaking.
@@ -106,7 +107,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Input | `Controller`, `BoardMapper` | Map clicks/pixels to engine calls |
 | Bus | `EventBus`, `GameEvent`, subscribers | Observer pub/sub for score/log/sound/UI/rating (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); graphics uses `MoveHistorySubscriber` for side-panel lines + SCORE; server uses `RatingSubscriber` for ELO; `capturePoints()` maps captured piece → material |
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
-| Auth | `AuthController`, `UserService`, `IUserRepository` / `PostgresUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → PostgreSQL Master via repository port; bcrypt hashes + ELO (server only) |
+| Auth | `AuthController`, `UserService`, `IUserRepository` / `PostgresUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → PostgreSQL Master via repository port; bcrypt hashes + ELO (server only). `users` table: `username` TEXT PK; `user_id BIGSERIAL NOT NULL` with unique index `users_user_id_uidx` (stable id for Redis matchmaking / routing); `AuthResult` / `ClientConn` carry `userId` |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
 | Server redis | `IRoutingStore`, `IMatchmakingQueue`, `ISessionTicketStore`, `IGameAllocator`, in-memory fakes, `GameAllocator` | Step 2 ports + CI fakes; not yet wired into `WebSocketServer` (later slices) |
 | Util | `Logger`, `Env`, `BlockingWorkQueue` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`); blocking worker pool for hiredis/bcrypt/DB |

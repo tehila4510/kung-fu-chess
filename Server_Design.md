@@ -31,6 +31,7 @@
 
 **הפתרון: PostgreSQL, אבל בהדרגה.**
 - שלב ראשון: **Master יחיד**, בלי Sharding, בלי Read Replicas. פשוט DB מבוזר-רשתית במקום קובץ מקומי. זה כבר פותר את הבעיה המיידית (גישה מ-containers מרובים).
+- **סכמת `users` (מימוש נוכחי):** `username TEXT PRIMARY KEY`; `password_hash`; `rating`; ו-`user_id BIGSERIAL NOT NULL` עם אינדקס ייחודי `users_user_id_uidx`. ה-PK נשאר `username` (login/wire); `user_id` הוא הזהות היציבה ל-Redis (תור מאצ'מייקינג, מיפויי ניתוב, session tickets). DB קיים משלב 1 מקבל `ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id BIGSERIAL` ב-`ensureSchema`.
 - שלב שני (רק כשיש בעיית ביצועים נמדדת): **Read Replicas** לשאילתות קריאה תכופות (התחברות, בדיקת פרופיל, לוח דירוגים) — אלה נפח גבוה אבל לא קריטיות ל-consistency מיידי.
 - שלב שלישי (רק בסקאלה אמיתית של 100M+ רשומים פעילים): **Sharding לפי `user_id`**. זו מלכודת נפוצה להתחיל איתו מוקדם מדי — זה מוסיף complexity תפעולי עצום (JOINs חוצי-shard, transactions מורכבות) שלא נחוץ עד שבאמת נתקלים בקיר.
 - **היסטוריית משחקים (`move-log`)** — מופרדת מהיום הראשון לטבלה/DB נפרד. זה נפח נתונים שגדל בלי הפסקה ולא צריך לפגוע בביצועי הטבלאות התפעוליות (users, rooms).

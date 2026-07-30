@@ -25,6 +25,15 @@ void clearAndThrow(PGconn* conn, PGresult* res, const char* what) {
     throw std::runtime_error(std::string(what) + ": " + connMsg);
 }
 
+void execCommandOk(PGconn* conn, const char* sql, const char* what) {
+    PGresult* res = PQexec(conn, sql);
+    throwIfBad(conn, res, what);
+    if (PQresultStatus(res) != PGRES_COMMAND_OK) {
+        clearAndThrow(conn, res, what);
+    }
+    PQclear(res);
+}
+
 }  // namespace
 
 PostgresUserRepository::PostgresUserRepository(const std::string& connectionUrl)
@@ -52,26 +61,32 @@ PostgresUserRepository::~PostgresUserRepository() {
 
 void PostgresUserRepository::ensureSchema() {
     auto* conn = static_cast<PGconn*>(conn_);
-    const char* sql =
-        "CREATE TABLE IF NOT EXISTS users ("
-        "  username TEXT PRIMARY KEY NOT NULL,"
-        "  password_hash TEXT NOT NULL,"
-        "  rating INTEGER NOT NULL DEFAULT 1200"
-        ");";
-    PGresult* res = PQexec(conn, sql);
-    throwIfBad(conn, res, "ensureSchema");
-    if (PQresultStatus(res) != PGRES_COMMAND_OK) {
-        clearAndThrow(conn, res, "ensureSchema");
-    }
-    PQclear(res);
+    // Fresh installs: username stays PK; user_id is stable identity for Redis.
+    execCommandOk(conn,
+                  "CREATE TABLE IF NOT EXISTS users ("
+                  "  username TEXT PRIMARY KEY NOT NULL,"
+                  "  password_hash TEXT NOT NULL,"
+                  "  rating INTEGER NOT NULL DEFAULT 1200,"
+                  "  user_id BIGSERIAL NOT NULL"
+                  ");",
+                  "ensureSchema create");
+    // Existing Step-1 DBs: add user_id without rewriting the table.
+    execCommandOk(conn,
+                  "ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id BIGSERIAL;",
+                  "ensureSchema alter user_id");
+    execCommandOk(conn,
+                  "CREATE UNIQUE INDEX IF NOT EXISTS users_user_id_uidx "
+                  "ON users (user_id);",
+                  "ensureSchema user_id index");
 }
 
 bool PostgresUserRepository::findByUsername(const std::string& username,
                                             std::string& outHash,
-                                            int& outRating) const {
+                                            int& outRating,
+                                            std::int64_t& outUserId) const {
     auto* conn = static_cast<PGconn*>(conn_);
     const char* sql =
-        "SELECT password_hash, rating FROM users WHERE username = $1;";
+        "SELECT password_hash, rating, user_id FROM users WHERE username = $1;";
     const char* values[1] = {username.c_str()};
     PGresult* res =
         PQexecParams(conn, sql, 1, nullptr, values, nullptr, nullptr, 0);
@@ -88,34 +103,49 @@ bool PostgresUserRepository::findByUsername(const std::string& username,
 
     const char* hashText = PQgetvalue(res, 0, 0);
     const char* ratingText = PQgetvalue(res, 0, 1);
+    const char* userIdText = PQgetvalue(res, 0, 2);
     outHash = hashText != nullptr ? hashText : "";
     outRating = ratingText != nullptr ? std::atoi(ratingText) : 0;
+    outUserId = userIdText != nullptr ? std::strtoll(userIdText, nullptr, 10) : 0;
     PQclear(res);
     return true;
 }
 
-void PostgresUserRepository::insertUser(const std::string& username,
-                                        const std::string& passwordHash,
-                                        int rating) {
+std::int64_t PostgresUserRepository::insertUser(const std::string& username,
+                                                const std::string& passwordHash,
+                                                int rating) {
     auto* conn = static_cast<PGconn*>(conn_);
     const char* sql =
-        "INSERT INTO users (username, password_hash, rating) VALUES ($1, $2, $3);";
+        "INSERT INTO users (username, password_hash, rating) "
+        "VALUES ($1, $2, $3) RETURNING user_id;";
     const std::string ratingStr = std::to_string(rating);
     const char* values[3] = {username.c_str(), passwordHash.c_str(),
                              ratingStr.c_str()};
     PGresult* res =
         PQexecParams(conn, sql, 3, nullptr, values, nullptr, nullptr, 0);
     throwIfBad(conn, res, "insertUser");
-    if (PQresultStatus(res) != PGRES_COMMAND_OK) {
+    if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         clearAndThrow(conn, res, "insertUser");
     }
+    if (PQntuples(res) != 1) {
+        PQclear(res);
+        throw std::runtime_error("insertUser: missing RETURNING user_id");
+    }
+    const char* userIdText = PQgetvalue(res, 0, 0);
+    const std::int64_t userId =
+        userIdText != nullptr ? std::strtoll(userIdText, nullptr, 10) : 0;
     PQclear(res);
+    if (userId <= 0) {
+        throw std::runtime_error("insertUser: invalid user_id");
+    }
+    return userId;
 }
 
 int PostgresUserRepository::getRating(const std::string& username) const {
     std::string hash;
     int rating = 0;
-    if (!findByUsername(username, hash, rating)) {
+    std::int64_t userId = 0;
+    if (!findByUsername(username, hash, rating, userId)) {
         throw std::invalid_argument("unknown user: " + username);
     }
     return rating;
