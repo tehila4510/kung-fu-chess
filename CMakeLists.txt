@@ -202,6 +202,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
 
     add_executable(KungFuChessServerTests
         tests/test_main.cpp
+        tests/FakeUserRepository.cpp
         tests/MatchRoomSoftDisconnectTest.cpp
         tests/RoomManagerWaitingTest.cpp
         tests/GameSessionWireTest.cpp

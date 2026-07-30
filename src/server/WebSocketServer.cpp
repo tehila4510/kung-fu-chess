@@ -1,5 +1,6 @@
 #include "server/WebSocketServer.h"
 
+#include "auth/SqliteUserRepository.h"
 #include "protocol/StateSerializer.h"
 #include "server/MatchQueue.h"
 #include "util/Env.h"
@@ -39,12 +40,15 @@ std::string truncateCommand(const std::string& line) {
 
 }  // namespace
 
-WebSocketServer::WebSocketServer(const std::string& dbPath)
+WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
     : port_(envOrUint16("WS_PORT", 9002)),
       tickMs_(envOrInt("SERVER_TICK_MS", 50)),
       logger_(envOr("SERVER_LOG_PATH", "logs/server.log")),
-      usersRepo_(dbPath.empty() ? envOr("USERS_DB_PATH", "data/users.db") : dbPath),
-      users_(usersRepo_, &logger_),
+      usersRepo_(usersRepo
+                     ? std::move(usersRepo)
+                     : std::make_unique<SqliteUserRepository>(
+                           envOr("USERS_DB_PATH", "data/users.db"))),
+      users_(*usersRepo_, &logger_),
       auth_(users_),
       registry_(),
       matchCoordinator_(registry_),

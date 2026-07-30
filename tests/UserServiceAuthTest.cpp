@@ -1,25 +1,14 @@
 #include "doctest.h"
 
+#include "FakeUserRepository.h"
 #include "auth/AuthResult.h"
 #include "auth/Elo.h"
-#include "auth/SqliteUserRepository.h"
 #include "auth/UserService.h"
 
-#include <filesystem>
 #include <string>
 
-namespace {
-
-std::string tempDbPath(const std::string& name) {
-    const auto dir = std::filesystem::temp_directory_path() / "kfc_auth_tests";
-    std::filesystem::create_directories(dir);
-    return (dir / name).string();
-}
-
-}  // namespace
-
 TEST_CASE("UserService login / register / bad password") {
-    SqliteUserRepository repo(":memory:");
+    FakeUserRepository repo;
     UserService users(repo);
 
     SUBCASE("new username registers at rating 1200") {
@@ -48,7 +37,7 @@ TEST_CASE("UserService login / register / bad password") {
 }
 
 TEST_CASE("UserService ELO update follows formula") {
-    SqliteUserRepository repo(":memory:");
+    FakeUserRepository repo;
     UserService users(repo);
     REQUIRE(users.loginOrRegister("white", "x").ok);
     REQUIRE(users.loginOrRegister("black", "x").ok);
@@ -66,14 +55,11 @@ TEST_CASE("UserService ELO update follows formula") {
     CHECK(expectedB < bBefore);
 }
 
-TEST_CASE("SqliteUserRepository rating survives reopen (SQLite persistence)") {
-    const std::string path = tempDbPath("persist_rating.db");
-    std::filesystem::remove(path);
-
+TEST_CASE("FakeUserRepository rating survives across UserService instances") {
+    FakeUserRepository repo;
     int whiteAfter = 0;
     int blackAfter = 0;
     {
-        SqliteUserRepository repo(path);
         UserService users(repo);
         REQUIRE(users.loginOrRegister("white", "pw").ok);
         REQUIRE(users.loginOrRegister("black", "pw").ok);
@@ -84,13 +70,8 @@ TEST_CASE("SqliteUserRepository rating survives reopen (SQLite persistence)") {
         CHECK(blackAfter != 1200);
     }
 
-    {
-        SqliteUserRepository reopened(path);
-        CHECK(reopened.getRating("white") == whiteAfter);
-        CHECK(reopened.getRating("black") == blackAfter);
-        CHECK(reopened.getRating("white") != 1200);
-    }
-
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
+    UserService reopened(repo);
+    CHECK(reopened.getRating("white") == whiteAfter);
+    CHECK(reopened.getRating("black") == blackAfter);
+    CHECK(repo.getRating("white") != 1200);
 }

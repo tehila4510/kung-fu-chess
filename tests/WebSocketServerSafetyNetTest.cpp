@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "FakeUserRepository.h"
 #include "server/WebSocketServer.h"
 
 #include <memory>
@@ -42,7 +43,7 @@ struct WebSocketServerTestPeer {
 };
 
 TEST_CASE("WebSocketServer onMessage safety net survives injected throw") {
-    WebSocketServer server(":memory:");
+    WebSocketServer server(std::make_unique<FakeUserRepository>());
     ConnectionRegistry& registry = WebSocketServerTestPeer::registry(server);
 
     std::shared_ptr<void> aliveA;
@@ -70,7 +71,7 @@ TEST_CASE("WebSocketServer onMessage safety net survives injected throw") {
 }
 
 TEST_CASE("WebSocketServer onClose safety net survives injected throw") {
-    WebSocketServer server(":memory:");
+    WebSocketServer server(std::make_unique<FakeUserRepository>());
     ConnectionRegistry& registry = WebSocketServerTestPeer::registry(server);
 
     std::shared_ptr<void> aliveThrow;

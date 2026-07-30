@@ -1,7 +1,7 @@
 #include "doctest.h"
 #include "server/RoomManager.h"
 
-#include "auth/SqliteUserRepository.h"
+#include "FakeUserRepository.h"
 #include "auth/UserService.h"
 #include "protocol/StateDeserializer.h"
 #include "protocol/StateSerializer.h"
@@ -68,7 +68,7 @@ bool messagesContainFor(const std::vector<OutboundMessage>& messages,
 }
 
 struct RoomFixture {
-    SqliteUserRepository repo{":memory:"};
+    FakeUserRepository repo;
     UserService users{repo};
     ConnectionRegistry registry;
     std::ostringstream moveLog;

@@ -1,7 +1,7 @@
 #include "doctest.h"
 #include "server/MatchRoom.h"
 
-#include "auth/SqliteUserRepository.h"
+#include "FakeUserRepository.h"
 #include "auth/UserService.h"
 #include "bus/MoveLogSubscriber.h"
 #include "bus/SoundSubscriber.h"
@@ -21,7 +21,7 @@ ConnectionHdl makeHdl(std::shared_ptr<void>& alive) {
 }  // namespace
 
 TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
-    SqliteUserRepository repo(":memory:");
+    FakeUserRepository repo;
     UserService users(repo);
     std::ostringstream moveLog;
     std::ostringstream soundOut;

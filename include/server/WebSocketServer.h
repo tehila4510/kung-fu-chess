@@ -13,7 +13,7 @@
 #endif
 
 #include "auth/AuthController.h"
-#include "auth/SqliteUserRepository.h"
+#include "auth/IUserRepository.h"
 #include "auth/UserService.h"
 #include "server/ConnectionRegistry.h"
 #include "server/MatchCoordinator.h"
@@ -42,7 +42,7 @@ class WebSocketServer {
     int tickMs_;
     Logger logger_;
     WsServer server_;
-    SqliteUserRepository usersRepo_;
+    std::unique_ptr<IUserRepository> usersRepo_;
     UserService users_;
     AuthController auth_;
     ConnectionRegistry registry_;
@@ -62,8 +62,9 @@ class WebSocketServer {
     void sendAll(const std::vector<OutboundMessage>& messages);
 
 public:
-    // dbPath empty → USERS_DB_PATH env (default data/users.db). Call loadDotEnv first.
-    explicit WebSocketServer(const std::string& dbPath = "");
+    // nullptr → SqliteUserRepository from USERS_DB_PATH (default data/users.db).
+    // Call loadDotEnv first for production.
+    explicit WebSocketServer(std::unique_ptr<IUserRepository> usersRepo = nullptr);
     ~WebSocketServer();
     int run();
 };

@@ -7,7 +7,7 @@ todos:
     status: completed
   - id: fake-tests
     content: "FakeUserRepository + DI seam; rewire server-tests off :memory: (Option C)"
-    status: pending
+    status: completed
   - id: postgres-repo
     content: PostgresUserRepository + USERS_DATABASE_URL + ensureSchema via libpq
     status: pending
