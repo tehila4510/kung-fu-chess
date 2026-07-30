@@ -4,6 +4,7 @@
 #include "bus/GameEvent.h"
 #include "engine/GameEngine.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -22,7 +23,12 @@ std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId);
 
 std::string serializeWelcomeJson(char assignedColor,
                                  const std::string& whiteUsername, int whiteRating,
-                                 const std::string& blackUsername, int blackRating);
+                                 const std::string& blackUsername, int blackRating,
+                                 const std::string& roomId = "",
+                                 std::int64_t userId = 0,
+                                 const std::string& sessionTicket = "");
+
+std::string serializeRoomBoundJson(const std::string& roomId);
 
 std::string serializeAuthRequiredJson();
 

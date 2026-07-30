@@ -51,6 +51,14 @@ const GameSession& MatchRoom::session() const {
     return session_;
 }
 
+void MatchRoom::setSessionTicketsRequired(bool required) {
+    sessionTicketsRequired_ = required;
+}
+
+bool MatchRoom::sessionTicketsRequired() const {
+    return sessionTicketsRequired_;
+}
+
 void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
                             int whiteRating, ConnectionHdl black,
                             const std::string& blackUser, int blackRating) {

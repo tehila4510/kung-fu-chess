@@ -42,6 +42,9 @@ struct ClientConn {
     int matchId = -1;
     char color = '?';
     std::string roomCode;
+    // After PLAY seating: false until BIND_ROOM. Private rooms auto-bind.
+    bool roomBound = false;
+    std::string boundRoomId;
 };
 
 // Owns connection → client records and PlayerId / userId ↔ ConnectionHdl maps.
@@ -75,6 +78,8 @@ public:
     void setAuthenticatedFromWaiting(ConnectionHdl hdl);
     void setSeated(ConnectionHdl hdl, int matchId, char color);
     void clearSeat(ConnectionHdl hdl);
+    void setRoomBound(ConnectionHdl hdl, const std::string& roomId);
+    void clearRoomBound(ConnectionHdl hdl);
 };
 
 #endif

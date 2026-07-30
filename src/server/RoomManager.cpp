@@ -70,10 +70,12 @@ std::string generateRoomCodeCandidate() {
 }  // namespace
 
 RoomManager::RoomManager(ConnectionRegistry& registry, UserService& users,
-                         std::ostream& moveLogOut, std::string soundsDir,
-                         std::ostream& soundOut, Logger* logger)
+                         SessionTicketService& tickets, std::ostream& moveLogOut,
+                         std::string soundsDir, std::ostream& soundOut,
+                         Logger* logger)
     : registry_(registry),
       users_(users),
+      tickets_(tickets),
       logger_(logger),
       moveLog_(moveLogOut),
       sound_(std::move(soundsDir), soundOut) {}
@@ -208,7 +210,8 @@ std::string RoomManager::serializeMatchState(
 }
 
 std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
-                                                      ConnectionHdl black) {
+                                                      ConnectionHdl black,
+                                                      bool issueTickets) {
     std::vector<OutboundMessage> out;
     ClientConn* whiteClient = registry_.getClient(white);
     ClientConn* blackClient = registry_.getClient(black);
@@ -217,21 +220,35 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
     }
 
     const int matchId = nextMatchId_++;
+    const std::string roomId = std::to_string(matchId);
     auto room =
         std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
     room->seatPlayers(white, whiteClient->username, whiteClient->rating, black,
                       blackClient->username, blackClient->rating);
+    room->setSessionTicketsRequired(issueTickets);
 
     registry_.setSeated(white, matchId, 'W');
     registry_.setSeated(black, matchId, 'B');
 
+    std::string ticketW;
+    std::string ticketB;
+    if (issueTickets) {
+        registry_.clearRoomBound(white);
+        registry_.clearRoomBound(black);
+        ticketW = tickets_.issue(whiteClient->userId, roomId);
+        ticketB = tickets_.issue(blackClient->userId, roomId);
+    } else {
+        registry_.setRoomBound(white, roomId);
+        registry_.setRoomBound(black, roomId);
+    }
+
     const auto events = room->session().drainEvents();
     const std::string welcomeW = protocol::serializeWelcomeJson(
         'W', whiteClient->username, whiteClient->rating, blackClient->username,
-        blackClient->rating);
+        blackClient->rating, roomId, whiteClient->userId, ticketW);
     const std::string welcomeB = protocol::serializeWelcomeJson(
         'B', whiteClient->username, whiteClient->rating, blackClient->username,
-        blackClient->rating);
+        blackClient->rating, roomId, blackClient->userId, ticketB);
     const std::string stateW = protocol::serializeGameStateJson(
         room->session().engine(), events, "ok", "welcome");
     const std::string stateB = protocol::serializeGameStateJson(
@@ -625,6 +642,15 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         registry_.setAuthenticated(hdl, username, rating, userId);
         registry_.setSeated(hdl, room.matchId(), seat.color);
 
+        const std::string roomId = std::to_string(room.matchId());
+        std::string ticket;
+        if (room.sessionTicketsRequired()) {
+            registry_.clearRoomBound(hdl);
+            ticket = tickets_.issue(userId, roomId);
+        } else {
+            registry_.setRoomBound(hdl, roomId);
+        }
+
         const auto events = room.session().drainEvents();
         outcome.ok = true;
         outcome.matchId = room.matchId();
@@ -634,7 +660,8 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         outcome.messages.push_back(OutboundMessage{
             hdl, protocol::serializeWelcomeJson(
                      seat.color, room.whiteUser(), room.whiteRating(),
-                     room.blackUser(), room.blackRating())});
+                     room.blackUser(), room.blackRating(), roomId, userId,
+                     ticket)});
         outcome.messages.push_back(OutboundMessage{
             hdl, protocol::serializeGameStateJson(room.session().engine(), events,
                                                   "ok", "rebind")});
@@ -654,6 +681,10 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
     if (client == nullptr || client->state != ClientState::Seated ||
         client->matchId < 0) {
         result.errorReason = "not_seated";
+        return result;
+    }
+    if (!client->roomBound) {
+        result.errorReason = "not_bound";
         return result;
     }
 

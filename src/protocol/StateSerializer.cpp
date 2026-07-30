@@ -107,7 +107,9 @@ std::string serializeRecoverableInternalErrorJson(bool wasSeated, int matchId) {
 std::string serializeWelcomeJson(char assignedColor,
                                  const std::string& whiteUsername, int whiteRating,
                                  const std::string& blackUsername,
-                                 int blackRating) {
+                                 int blackRating, const std::string& roomId,
+                                 std::int64_t userId,
+                                 const std::string& sessionTicket) {
     nlohmann::json root = {
         { "type", "welcome" },
         { "color", std::string(1, assignedColor) },
@@ -116,6 +118,23 @@ std::string serializeWelcomeJson(char assignedColor,
         { "whiteRating", whiteRating },
         { "blackUsername", blackUsername },
         { "blackRating", blackRating }
+    };
+    if (!roomId.empty()) {
+        root["roomId"] = roomId;
+    }
+    if (userId > 0) {
+        root["userId"] = std::to_string(userId);
+    }
+    if (!sessionTicket.empty()) {
+        root["sessionTicket"] = sessionTicket;
+    }
+    return root.dump();
+}
+
+std::string serializeRoomBoundJson(const std::string& roomId) {
+    nlohmann::json root = {
+        { "type", "room_bound" },
+        { "roomId", roomId }
     };
     return root.dump();
 }

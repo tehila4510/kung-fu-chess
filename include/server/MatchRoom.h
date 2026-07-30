@@ -71,6 +71,8 @@ private:
     int lastAnnouncedSeconds_ = -1;
     // Read-only watchers — never used by soft-disconnect / rebind / resign.
     std::vector<ConnectionHdl> spectators_;
+    // PLAY seats require BIND_ROOM; private rooms do not (until Step 3).
+    bool sessionTicketsRequired_ = false;
 
 public:
     MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
@@ -83,6 +85,8 @@ public:
     int matchId() const;
     GameSession& session();
     const GameSession& session() const;
+    void setSessionTicketsRequired(bool required);
+    bool sessionTicketsRequired() const;
 
     void seatPlayers(ConnectionHdl white, const std::string& whiteUser,
                      int whiteRating, ConnectionHdl black,

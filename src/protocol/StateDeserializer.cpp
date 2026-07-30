@@ -4,6 +4,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdlib>
+
 namespace protocol {
 namespace {
 
@@ -261,6 +263,30 @@ RemoteMessage deserializeRemoteMessage(const std::string& jsonText) {
             if (root.contains("blackRating") &&
                 root["blackRating"].is_number_integer()) {
                 message.welcome.blackRating = root["blackRating"].get<int>();
+            }
+            if (root.contains("roomId") && root["roomId"].is_string()) {
+                message.welcome.roomId = root["roomId"].get<std::string>();
+            }
+            if (root.contains("userId")) {
+                if (root["userId"].is_string()) {
+                    message.welcome.userId =
+                        std::strtoll(root["userId"].get<std::string>().c_str(),
+                                     nullptr, 10);
+                } else if (root["userId"].is_number_integer()) {
+                    message.welcome.userId = root["userId"].get<std::int64_t>();
+                }
+            }
+            if (root.contains("sessionTicket") &&
+                root["sessionTicket"].is_string()) {
+                message.welcome.sessionTicket =
+                    root["sessionTicket"].get<std::string>();
+            }
+            return message;
+        }
+        if (type == "room_bound") {
+            message.kind = RemoteMessageKind::RoomBound;
+            if (root.contains("roomId") && root["roomId"].is_string()) {
+                message.welcome.roomId = root["roomId"].get<std::string>();
             }
             return message;
         }

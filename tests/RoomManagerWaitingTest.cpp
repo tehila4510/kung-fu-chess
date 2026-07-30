@@ -5,6 +5,8 @@
 #include "auth/UserService.h"
 #include "protocol/StateDeserializer.h"
 #include "protocol/StateSerializer.h"
+#include "server/redis/InMemorySessionTicketStore.h"
+#include "server/redis/SessionTicketService.h"
 
 #include <atomic>
 #include <chrono>
@@ -74,7 +76,9 @@ struct RoomFixture {
     ConnectionRegistry registry;
     std::ostringstream moveLog;
     std::ostringstream soundOut;
-    RoomManager rooms{registry, users, moveLog, "assets/sounds", soundOut};
+    InMemorySessionTicketStore ticketStore_;
+    SessionTicketService tickets_;
+    RoomManager rooms;
 
     std::shared_ptr<void> aliveA;
     std::shared_ptr<void> aliveB;
@@ -87,7 +91,9 @@ struct RoomFixture {
     ConnectionHdl fourth = makeHdl(aliveD);
     ConnectionHdl fifth = makeHdl(aliveE);
 
-    RoomFixture() {
+    RoomFixture()
+        : tickets_(std::string("test-session-ticket-secret"), ticketStore_),
+          rooms(registry, users, tickets_, moveLog, "assets/sounds", soundOut) {
         auth(registry, host, "alice", 1500, 1);
         auth(registry, guest, "bob", 1510, 2);
         auth(registry, third, "carol", 1520, 3);

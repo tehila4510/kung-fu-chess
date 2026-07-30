@@ -109,6 +109,7 @@ add_executable(KungFuChessEngineTests
     tests/CommandParserTest.cpp
     tests/MoveHistorySubscriberTest.cpp
     tests/Step2RoutingPortsTest.cpp
+    tests/SessionTicketServiceTest.cpp
     src/bus/GameEvent.cpp
     src/bus/MoveHistorySubscriber.cpp
     src/server/MatchQueue.cpp
@@ -118,7 +119,9 @@ add_executable(KungFuChessEngineTests
     src/server/redis/InMemoryMatchmakingQueue.cpp
     src/server/redis/InMemorySessionTicketStore.cpp
     src/server/redis/GameAllocator.cpp
+    src/server/redis/SessionTicketService.cpp
     src/util/BlockingWorkQueue.cpp
+    src/util/HmacSha256.cpp
     src/util/Env.cpp
     ${CONSOLE_IO_SOURCES}
     ${GRAPHICS_STL_SOURCES}
@@ -171,6 +174,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/MatchQueue.cpp
         src/server/MatchRoom.cpp
         src/server/GameSession.cpp
+        src/server/redis/InMemorySessionTicketStore.cpp
+        src/server/redis/SessionTicketService.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp
@@ -184,6 +189,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/io/BoardParser.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
+        src/util/HmacSha256.cpp
     )
     target_link_libraries(KungFuChessServer PRIVATE
         kfc_engine
@@ -227,6 +233,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/MatchRoom.cpp
         src/server/MatchQueue.cpp
         src/server/GameSession.cpp
+        src/server/redis/InMemorySessionTicketStore.cpp
+        src/server/redis/SessionTicketService.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp
@@ -240,6 +248,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/io/BoardParser.cpp
         src/util/Logger.cpp
         src/util/Env.cpp
+        src/util/HmacSha256.cpp
         src/client/InboundMessageQueue.cpp
         src/client/RemoteStateSource.cpp
         src/client/WebSocketClient.cpp

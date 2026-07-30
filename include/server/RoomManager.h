@@ -6,6 +6,7 @@
 #include "bus/SoundSubscriber.h"
 #include "server/ConnectionRegistry.h"
 #include "server/MatchRoom.h"
+#include "server/redis/SessionTicketService.h"
 
 #include <chrono>
 #include <cstdint>
@@ -60,6 +61,7 @@ class RoomManager {
 
     ConnectionRegistry& registry_;
     UserService& users_;
+    SessionTicketService& tickets_;
     Logger* logger_ = nullptr;
     MoveLogSubscriber moveLog_;
     SoundSubscriber sound_;
@@ -89,11 +91,15 @@ class RoomManager {
 
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,
-                std::ostream& moveLogOut, std::string soundsDir,
-                std::ostream& soundOut, Logger* logger = nullptr);
+                SessionTicketService& tickets, std::ostream& moveLogOut,
+                std::string soundsDir, std::ostream& soundOut,
+                Logger* logger = nullptr);
 
+    // issueTickets: PLAY path issues HMAC tickets and leaves seats unbound until
+    // BIND_ROOM. Private rooms use false (auto-bind, no ticket fields).
     std::vector<OutboundMessage> createMatch(ConnectionHdl white,
-                                             ConnectionHdl black);
+                                             ConnectionHdl black,
+                                             bool issueTickets = false);
     RoomCommandResult createWaitingRoom(ConnectionHdl hdl,
                                         const std::string& optionalCode);
     RoomCommandResult joinWaitingRoom(ConnectionHdl hdl, const std::string& code);

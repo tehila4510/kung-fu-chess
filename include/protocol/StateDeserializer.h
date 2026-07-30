@@ -6,6 +6,7 @@
 #include "realtime/MotionView.h"
 #include "realtime/RestView.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ enum class RemoteMessageKind {
     RoomWaiting,
     RoomLeft,
     Welcome,
+    RoomBound,
     State,
     Disconnected,
     OpponentDisconnected,
@@ -40,6 +42,9 @@ struct WelcomePayload {
     int whiteRating = 0;
     std::string blackUsername;
     int blackRating = 0;
+    std::string roomId;
+    std::int64_t userId = 0;
+    std::string sessionTicket;
 };
 
 struct RoomWaitingPayload {

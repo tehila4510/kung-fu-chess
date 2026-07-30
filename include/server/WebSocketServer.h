@@ -18,6 +18,8 @@
 #include "server/ConnectionRegistry.h"
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
+#include "server/redis/InMemorySessionTicketStore.h"
+#include "server/redis/SessionTicketService.h"
 #include "util/Logger.h"
 
 #include <asio.hpp>
@@ -47,6 +49,8 @@ class WebSocketServer {
     AuthController auth_;
     ConnectionRegistry registry_;
     MatchCoordinator matchCoordinator_;
+    InMemorySessionTicketStore ticketStore_;
+    SessionTicketService tickets_;
     RoomManager roomManager_;
 
     std::unique_ptr<asio::steady_timer> tickTimer_;
@@ -56,6 +60,7 @@ class WebSocketServer {
     void onClose(ConnectionHdl hdl);
     void onMessage(ConnectionHdl hdl, WsServer::message_ptr msg);
     void handleAuth(ConnectionHdl hdl, const std::string& line);
+    void handleBindRoom(ConnectionHdl hdl, const std::string& line);
     void scheduleTick();
     void onTick(const asio::error_code& ec);
     void sendJson(ConnectionHdl hdl, const std::string& payload);
@@ -63,6 +68,7 @@ class WebSocketServer {
 
 public:
     // nullptr → PostgresUserRepository from USERS_DATABASE_URL.
+    // Requires SESSION_TICKET_SECRET in the environment (no insecure default).
     // Call loadDotEnv first for production.
     explicit WebSocketServer(std::unique_ptr<IUserRepository> usersRepo = nullptr);
     ~WebSocketServer();

@@ -52,6 +52,25 @@ TEST_CASE("welcome seat names and ratings round-trip") {
     CHECK(parsed.welcome.whiteRating == 1200);
     CHECK(parsed.welcome.blackUsername == "bob");
     CHECK(parsed.welcome.blackRating == 1216);
+    CHECK(parsed.welcome.roomId.empty());
+    CHECK(parsed.welcome.sessionTicket.empty());
+}
+
+TEST_CASE("welcome session ticket fields round-trip") {
+    const std::string json = protocol::serializeWelcomeJson(
+        'W', "alice", 1200, "bob", 1210, "3", 42, "42.3.9.nonce.mac");
+    const protocol::RemoteMessage parsed =
+        protocol::deserializeRemoteMessage(json);
+    CHECK(parsed.kind == protocol::RemoteMessageKind::Welcome);
+    CHECK(parsed.welcome.roomId == "3");
+    CHECK(parsed.welcome.userId == 42);
+    CHECK(parsed.welcome.sessionTicket == "42.3.9.nonce.mac");
+
+    const std::string bound = protocol::serializeRoomBoundJson("3");
+    const protocol::RemoteMessage boundParsed =
+        protocol::deserializeRemoteMessage(bound);
+    CHECK(boundParsed.kind == protocol::RemoteMessageKind::RoomBound);
+    CHECK(boundParsed.welcome.roomId == "3");
 }
 
 TEST_CASE("game-over state carries updated ELO ratings") {

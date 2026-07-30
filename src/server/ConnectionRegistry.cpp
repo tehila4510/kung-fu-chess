@@ -101,6 +101,8 @@ void ConnectionRegistry::setAuthenticated(ConnectionHdl hdl,
     client->matchId = -1;
     client->color = '?';
     client->roomCode.clear();
+    client->roomBound = false;
+    client->boundRoomId.clear();
     if (userId != 0) {
         userToHdl_[userId] = hdl;
     }
@@ -182,4 +184,25 @@ void ConnectionRegistry::clearSeat(ConnectionHdl hdl) {
     client->matchId = -1;
     client->color = '?';
     client->roomCode.clear();
+    client->roomBound = false;
+    client->boundRoomId.clear();
+}
+
+void ConnectionRegistry::setRoomBound(ConnectionHdl hdl,
+                                     const std::string& roomId) {
+    ClientConn* client = getClient(hdl);
+    if (client == nullptr) {
+        return;
+    }
+    client->roomBound = true;
+    client->boundRoomId = roomId;
+}
+
+void ConnectionRegistry::clearRoomBound(ConnectionHdl hdl) {
+    ClientConn* client = getClient(hdl);
+    if (client == nullptr) {
+        return;
+    }
+    client->roomBound = false;
+    client->boundRoomId.clear();
 }

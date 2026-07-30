@@ -54,7 +54,9 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
       auth_(users_),
       registry_(),
       matchCoordinator_(registry_),
-      roomManager_(registry_, users_, logger_.tee("MoveLog"),
+      ticketStore_(),
+      tickets_(SessionTicketService::requireSecretFromEnv(), ticketStore_),
+      roomManager_(registry_, users_, tickets_, logger_.tee("MoveLog"),
                    envOr("SOUNDS_DIR", "assets/sounds"), logger_.tee("Sound"),
                    &logger_) {
     server_.init_asio();
@@ -191,6 +193,47 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
             registry_.removeConnection(hdl);
         }
     }
+}
+
+void WebSocketServer::handleBindRoom(ConnectionHdl hdl, const std::string& line) {
+    ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr || client->state != ClientState::Seated ||
+        client->matchId < 0) {
+        sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+        return;
+    }
+
+    // BIND_ROOM <roomId> <sessionTicket>
+    const std::string rest = line.substr(10);
+    const auto space = rest.find(' ');
+    if (space == std::string::npos || space == 0 || space + 1 >= rest.size()) {
+        sendJson(hdl, protocol::serializeErrorJson("invalid_ticket"));
+        return;
+    }
+    const std::string roomId = rest.substr(0, space);
+    const std::string ticket = rest.substr(space + 1);
+    const std::string expectedRoomId = std::to_string(client->matchId);
+
+    if (client->roomBound && client->boundRoomId == expectedRoomId &&
+        roomId == expectedRoomId) {
+        sendJson(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
+        return;
+    }
+
+    if (roomId != expectedRoomId) {
+        sendJson(hdl, protocol::serializeErrorJson("ticket_mismatch"));
+        return;
+    }
+
+    const SessionTicketStatus status =
+        tickets_.validate(ticket, client->userId, expectedRoomId);
+    if (status != SessionTicketStatus::Ok) {
+        sendJson(hdl, protocol::serializeErrorJson(toString(status)));
+        return;
+    }
+
+    registry_.setRoomBound(hdl, expectedRoomId);
+    sendJson(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
 }
 
 void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
@@ -355,7 +398,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                     sendJson(hdl, protocol::serializeSearchingJson());
                     return;
                 }
-                sendAll(roomManager_.createMatch(play.white, play.black));
+                sendAll(roomManager_.createMatch(play.white, play.black, true));
                 return;
             }
             sendJson(hdl, protocol::serializeErrorJson("not_seated"));
@@ -364,6 +407,11 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
 
         if (client->state != ClientState::Seated) {
             sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            return;
+        }
+
+        if (line.rfind("BIND_ROOM ", 0) == 0) {
+            handleBindRoom(hdl, line);
             return;
         }
 
