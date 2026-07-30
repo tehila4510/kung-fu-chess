@@ -20,7 +20,7 @@ include/
 ├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
-├── auth/        AuthController → UserService → UserRepository; PasswordHasher (bcrypt), Elo
+├── auth/        AuthController → UserService → IUserRepository (SqliteUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
@@ -47,7 +47,7 @@ CMakeLists.txt   optional CMake build
 > touch soft-reconnect). Graphics lobby has ROOM (Win32 dialog) + LEAVE while waiting.
 > AUTH always authenticates as player (no auto-Viewer when two seats are filled) so
 > JOIN/CREATE return real room errors.
-> Users/ratings in SQLite via `AuthController` → `UserService` → `UserRepository`;
+> Users/ratings in SQLite via `AuthController` → `UserService` → `IUserRepository` (`SqliteUserRepository`);
 > per-match `RatingSubscriber` applies ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`, `promote`, `game_end`, `game_start`).
 > Graphics online path: `client_main` (online-only client; no `GameEngine`) defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap`, then `RemoteStateSource` + Play + `RemoteBoardInput` for seated moves (`WMe2e4`). Local/offline play uses `KungFuChess.exe` (console stdin + full engine). `RuleEngine` is shared via `libkfc_rules` (same source, linked per target).
@@ -105,7 +105,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Input | `Controller`, `BoardMapper` | Map clicks/pixels to engine calls |
 | Bus | `EventBus`, `GameEvent`, subscribers | Observer pub/sub for score/log/sound/UI/rating (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); graphics uses `MoveHistorySubscriber` for side-panel lines + SCORE; server uses `RatingSubscriber` for ELO; `capturePoints()` maps captured piece → material |
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
-| Auth | `AuthController`, `UserService`, `UserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite; bcrypt hashes + ELO (server only) |
+| Auth | `AuthController`, `UserService`, `IUserRepository` / `SqliteUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite via repository port; bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
 | Util | `Logger`, `Env` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`) |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |

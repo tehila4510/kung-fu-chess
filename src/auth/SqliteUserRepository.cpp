@@ -1,4 +1,4 @@
-#include "auth/UserRepository.h"
+#include "auth/SqliteUserRepository.h"
 
 #include "sqlite3.h"
 
@@ -16,7 +16,7 @@ void throwIfNotOk(int rc, sqlite3* db, const char* what) {
 
 }  // namespace
 
-UserRepository::UserRepository(const std::string& dbPath) : path_(dbPath) {
+SqliteUserRepository::SqliteUserRepository(const std::string& dbPath) : path_(dbPath) {
     const std::filesystem::path path(dbPath);
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path());
@@ -36,14 +36,14 @@ UserRepository::UserRepository(const std::string& dbPath) : path_(dbPath) {
     ensureSchema();
 }
 
-UserRepository::~UserRepository() {
+SqliteUserRepository::~SqliteUserRepository() {
     if (db_ != nullptr) {
         sqlite3_close(static_cast<sqlite3*>(db_));
         db_ = nullptr;
     }
 }
 
-void UserRepository::ensureSchema() {
+void SqliteUserRepository::ensureSchema() {
     auto* db = static_cast<sqlite3*>(db_);
     const char* sql =
         "CREATE TABLE IF NOT EXISTS users ("
@@ -60,8 +60,8 @@ void UserRepository::ensureSchema() {
     }
 }
 
-bool UserRepository::findByUsername(const std::string& username, std::string& outHash,
-                                    int& outRating) const {
+bool SqliteUserRepository::findByUsername(const std::string& username, std::string& outHash,
+                                          int& outRating) const {
     auto* db = static_cast<sqlite3*>(db_);
     const char* sql = "SELECT password_hash, rating FROM users WHERE username = ?;";
     sqlite3_stmt* stmt = nullptr;
@@ -89,8 +89,8 @@ bool UserRepository::findByUsername(const std::string& username, std::string& ou
     return false;
 }
 
-void UserRepository::insertUser(const std::string& username,
-                                const std::string& passwordHash, int rating) {
+void SqliteUserRepository::insertUser(const std::string& username,
+                                      const std::string& passwordHash, int rating) {
     auto* db = static_cast<sqlite3*>(db_);
     const char* sql =
         "INSERT INTO users (username, password_hash, rating) VALUES (?, ?, ?);";
@@ -108,7 +108,7 @@ void UserRepository::insertUser(const std::string& username,
     }
 }
 
-int UserRepository::getRating(const std::string& username) const {
+int SqliteUserRepository::getRating(const std::string& username) const {
     std::string hash;
     int rating = 0;
     if (!findByUsername(username, hash, rating)) {
@@ -117,7 +117,7 @@ int UserRepository::getRating(const std::string& username) const {
     return rating;
 }
 
-void UserRepository::setRating(const std::string& username, int rating) {
+void SqliteUserRepository::setRating(const std::string& username, int rating) {
     auto* db = static_cast<sqlite3*>(db_);
     const char* sql = "UPDATE users SET rating = ? WHERE username = ?;";
     sqlite3_stmt* stmt = nullptr;

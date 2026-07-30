@@ -21,7 +21,7 @@ alwaysApply: true
 | Text tests | `texttests/` | `ScriptParser`, `ScriptRunner` — scripted stdin integration |
 | Bus | `bus/` | `EventBus` Observer pub/sub — score/log/sound/UI/rating events (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); `MoveHistorySubscriber` stores graphics side-panel lines + SCORE; `RatingSubscriber` updates ELO on `GameEnded`; `capturePoints()` for material; logic does not know subscribers |
 | Protocol | `protocol/` | Algebraic ↔ `Position`; plain-text commands in (`AUTH`, `PLAY`, moves); JSON state/events out (`StateSerializer` / `StateDeserializer`) |
-| Auth | `auth/` | `AuthController` → `UserService` → `UserRepository` (SQLite); `PasswordHasher` (bcrypt), `Elo` — server-only |
+| Auth | `auth/` | `AuthController` → `UserService` → `IUserRepository` (`SqliteUserRepository`); `PasswordHasher` (bcrypt), `Elo` — server-only |
 | Server | `server/` | `ConnectionRegistry` (client FSM) + `MatchCoordinator`/`MatchQueue` (ELO±100, 60s) + `RoomManager`/`MatchRoom` (waiting rooms by code + per-match `GameSession` + `RatingSubscriber` + spectator list) + thin `WebSocketServer` — AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM, multi-match, auto-tick; live-code JOIN → `Viewer` spectators |
 | Util | `util/` | Shared `Logger` (`LogLevel` Info/Warn/Error); appends to `logs/server.log` / `logs/client.log` and mirrors to console; Info-level `tee()` for MoveLog/Sound; `Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) for ops paths/ports and matchmaking/auth/ELO tunables from `.env` |
 | App | `App`, `client::ClientApplication`, `main`, `client_main`, `server_main` | Composition roots: console, graphics client, WebSocket server |

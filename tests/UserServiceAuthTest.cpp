@@ -2,7 +2,7 @@
 
 #include "auth/AuthResult.h"
 #include "auth/Elo.h"
-#include "auth/UserRepository.h"
+#include "auth/SqliteUserRepository.h"
 #include "auth/UserService.h"
 
 #include <filesystem>
@@ -19,7 +19,7 @@ std::string tempDbPath(const std::string& name) {
 }  // namespace
 
 TEST_CASE("UserService login / register / bad password") {
-    UserRepository repo(":memory:");
+    SqliteUserRepository repo(":memory:");
     UserService users(repo);
 
     SUBCASE("new username registers at rating 1200") {
@@ -48,7 +48,7 @@ TEST_CASE("UserService login / register / bad password") {
 }
 
 TEST_CASE("UserService ELO update follows formula") {
-    UserRepository repo(":memory:");
+    SqliteUserRepository repo(":memory:");
     UserService users(repo);
     REQUIRE(users.loginOrRegister("white", "x").ok);
     REQUIRE(users.loginOrRegister("black", "x").ok);
@@ -66,14 +66,14 @@ TEST_CASE("UserService ELO update follows formula") {
     CHECK(expectedB < bBefore);
 }
 
-TEST_CASE("UserRepository rating survives reopen (SQLite persistence)") {
+TEST_CASE("SqliteUserRepository rating survives reopen (SQLite persistence)") {
     const std::string path = tempDbPath("persist_rating.db");
     std::filesystem::remove(path);
 
     int whiteAfter = 0;
     int blackAfter = 0;
     {
-        UserRepository repo(path);
+        SqliteUserRepository repo(path);
         UserService users(repo);
         REQUIRE(users.loginOrRegister("white", "pw").ok);
         REQUIRE(users.loginOrRegister("black", "pw").ok);
@@ -85,7 +85,7 @@ TEST_CASE("UserRepository rating survives reopen (SQLite persistence)") {
     }
 
     {
-        UserRepository reopened(path);
+        SqliteUserRepository reopened(path);
         CHECK(reopened.getRating("white") == whiteAfter);
         CHECK(reopened.getRating("black") == blackAfter);
         CHECK(reopened.getRating("white") != 1200);

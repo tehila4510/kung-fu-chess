@@ -167,7 +167,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/MoveLogSubscriber.cpp
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
-        src/auth/UserRepository.cpp
+        src/auth/SqliteUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
@@ -222,7 +222,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/MoveLogSubscriber.cpp
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
-        src/auth/UserRepository.cpp
+        src/auth/SqliteUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp

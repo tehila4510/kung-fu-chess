@@ -8,7 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 
-UserService::UserService(UserRepository& repo, Logger* logger)
+UserService::UserService(IUserRepository& repo, Logger* logger)
     : repo_(repo), logger_(logger) {}
 
 AuthResult UserService::loginOrRegister(const std::string& username,
