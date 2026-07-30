@@ -23,7 +23,8 @@ include/
 ├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
-├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
+├── server/redis/ Step 2 ports (IRoutingStore, IMatchmakingQueue, ISessionTicketStore, IGameAllocator) + in-memory fakes + GameAllocator; Redis-backed impls in later slices
+├── util/        Logger; Env; BlockingWorkQueue (blocking hiredis/bcrypt/DB workers — Asio completion posting in later slices)
 ├── App.h        Composition root (console)
 
 src/             mirrors include/ paths + main.cpp + client_main.cpp + server_main.cpp
@@ -107,7 +108,8 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
 | Auth | `AuthController`, `UserService`, `IUserRepository` / `PostgresUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → PostgreSQL Master via repository port; bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
-| Util | `Logger`, `Env` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`) |
+| Server redis | `IRoutingStore`, `IMatchmakingQueue`, `ISessionTicketStore`, `IGameAllocator`, in-memory fakes, `GameAllocator` | Step 2 ports + CI fakes; not yet wired into `WebSocketServer` (later slices) |
+| Util | `Logger`, `Env`, `BlockingWorkQueue` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`); blocking worker pool for hiredis/bcrypt/DB |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |
 | View | `Img`, `Renderer` | `Img` wraps OpenCV (`create`, text, blit); `Renderer` composites sprites + optional White/Black history HUD — never mutate `Board` |
 | Text tests | `ScriptParser`, `ScriptRunner` | Scripted stdin integration |

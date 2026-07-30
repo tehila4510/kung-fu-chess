@@ -108,11 +108,17 @@ add_executable(KungFuChessEngineTests
     tests/MatchCoordinatorTest.cpp
     tests/CommandParserTest.cpp
     tests/MoveHistorySubscriberTest.cpp
+    tests/Step2RoutingPortsTest.cpp
     src/bus/GameEvent.cpp
     src/bus/MoveHistorySubscriber.cpp
     src/server/MatchQueue.cpp
     src/server/ConnectionRegistry.cpp
     src/server/MatchCoordinator.cpp
+    src/server/redis/InMemoryRoutingStore.cpp
+    src/server/redis/InMemoryMatchmakingQueue.cpp
+    src/server/redis/InMemorySessionTicketStore.cpp
+    src/server/redis/GameAllocator.cpp
+    src/util/BlockingWorkQueue.cpp
     src/util/Env.cpp
     ${CONSOLE_IO_SOURCES}
     ${GRAPHICS_STL_SOURCES}
