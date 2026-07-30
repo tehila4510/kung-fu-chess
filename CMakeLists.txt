@@ -136,11 +136,20 @@ set(JSON_DIR "${PROJECT_SOURCE_DIR}/third_party/json/single_include")
 set(SQLITE_DIR "${PROJECT_SOURCE_DIR}/third_party/sqlite")
 set(BCRYPT_DIR "${PROJECT_SOURCE_DIR}/third_party/bcrypt")
 
+# Prefer env LIBPQ_ROOT / MSYS2 mingw64 when FindPostgreSQL needs a hint.
+if(DEFINED ENV{LIBPQ_ROOT} AND NOT PostgreSQL_ROOT)
+    set(PostgreSQL_ROOT "$ENV{LIBPQ_ROOT}")
+elseif(EXISTS "C:/msys64/mingw64/include/libpq-fe.h" AND NOT PostgreSQL_ROOT)
+    set(PostgreSQL_ROOT "C:/msys64/mingw64")
+endif()
+
 if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
    AND EXISTS "${ASIO_DIR}/asio.hpp"
    AND EXISTS "${JSON_DIR}/nlohmann/json.hpp"
    AND EXISTS "${SQLITE_DIR}/sqlite3.c"
    AND EXISTS "${BCRYPT_DIR}/src/bcrypt.c")
+    find_package(PostgreSQL REQUIRED)
+
     add_library(sqlite3_amalgamation STATIC "${SQLITE_DIR}/sqlite3.c")
     target_include_directories(sqlite3_amalgamation PUBLIC "${SQLITE_DIR}")
     target_compile_definitions(sqlite3_amalgamation PRIVATE SQLITE_THREADSAFE=1)
@@ -168,6 +177,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
         src/auth/SqliteUserRepository.cpp
+        src/auth/PostgresUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
@@ -181,6 +191,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         kfc_protocol_server
         sqlite3_amalgamation
         bcrypt_vendored
+        PostgreSQL::PostgreSQL
     )
     target_include_directories(KungFuChessServer PRIVATE
         "${KFC_INCLUDE}"
@@ -224,6 +235,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
         src/auth/SqliteUserRepository.cpp
+        src/auth/PostgresUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
         src/auth/PasswordHasher.cpp
@@ -241,6 +253,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         kfc_protocol_client
         sqlite3_amalgamation
         bcrypt_vendored
+        PostgreSQL::PostgreSQL
     )
     target_include_directories(KungFuChessServerTests PRIVATE
         "${KFC_INCLUDE}"

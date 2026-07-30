@@ -69,6 +69,11 @@ Copy-Item third_party/_libbcrypt/src/bcrypt.c,
   "`$1#include `"../include/bcrypt/ow-crypt.h`"`n`n#include <windows.h>" |
   Set-Content third_party/bcrypt/src/bcrypt.c -NoNewline
 Remove-Item -Recurse -Force third_party/_libbcrypt
+
+# PostgreSQL client (libpq) — required to compile PostgresUserRepository (dual-link with SQLite for now).
+# MSYS2 MinGW: pacman -S mingw-w64-x86_64-postgresql
+# Or set LIBPQ_ROOT to a prefix that has include/libpq-fe.h and lib/libpq*.
+# Official installer: https://www.postgresql.org/download/windows/
 ```
 
 > Pin **Asio 1.28.0** (`asio-1-28-0`). Newer Asio removed APIs that websocketpp still calls (`expires_from_now`). No Boost required.
@@ -82,6 +87,7 @@ Expected include / source roots used by the build:
 | nlohmann/json | `third_party/json/single_include` |
 | SQLite amalgamation | `third_party/sqlite/sqlite3.c` + `sqlite3.h` |
 | bcrypt (vendored C) | `third_party/bcrypt/src/*.c` + `include/bcrypt/` |
+| libpq (PostgreSQL client) | `LIBPQ_ROOT` or `C:\msys64\mingw64` (MSYS2 `mingw-w64-x86_64-postgresql`) |
 
 Then:
 

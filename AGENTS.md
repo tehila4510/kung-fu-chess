@@ -20,7 +20,7 @@ include/
 ├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
-├── auth/        AuthController → UserService → IUserRepository (SqliteUserRepository); PasswordHasher (bcrypt), Elo
+├── auth/        AuthController → UserService → IUserRepository (SqliteUserRepository; PostgresUserRepository available); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
@@ -53,7 +53,7 @@ CMakeLists.txt   optional CMake build
 > Graphics online path: `client_main` (online-only client; no `GameEngine`) defaults to `ws://127.0.0.1:9002`, shell `AUTH user pass` via `SessionBootstrap`, then `RemoteStateSource` + Play + `RemoteBoardInput` for seated moves (`WMe2e4`). Local/offline play uses `KungFuChess.exe` (console stdin + full engine). `RuleEngine` is shared via `libkfc_rules` (same source, linked per target).
 > Seated disconnect: server keeps the seat for 20s; opponent sees countdown and the match freezes (`awaiting_reconnect`). Same-username re-AUTH rebinds the seat; timeout auto-resigns via `GameEnded(disconnect_timeout)` (ELO). Graphics auto-reconnects with retained credentials (`Reconnecting` phase); Play is only for fresh matchmaking.
 > Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends `[timestamp] [LEVEL] [component] message` to `logs/server.log` (owned by `WebSocketServer`) and `logs/client.log` (owned by `client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
-> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) — `server_main` / `client_main` load root `.env` (template: `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / log paths / `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
+> Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) — `server_main` / `client_main` load root `.env` (template: `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DB_PATH` / `USERS_DATABASE_URL` / log paths / `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
 > **Convention:** In similar cases (ports, paths, timeouts, auth/ELO knobs), **use Env** — do not add bare hardcoded `constexpr` for ops/tunables; keep `kDefault*` fallbacks and update `.env.example`. Game rules, UI layout, and protocol tokens stay `constexpr`.
 
 ## Build & verify
@@ -105,7 +105,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Input | `Controller`, `BoardMapper` | Map clicks/pixels to engine calls |
 | Bus | `EventBus`, `GameEvent`, subscribers | Observer pub/sub for score/log/sound/UI/rating (`MoveMade`, `JumpMade`, `PieceCaptured`, `PiecePromoted`, `PieceSelected`, `SelectionCleared`, `GameEnded`, `ScoreUpdated`, …); graphics uses `MoveHistorySubscriber` for side-panel lines + SCORE; server uses `RatingSubscriber` for ELO; `capturePoints()` maps captured piece → material |
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers |
-| Auth | `AuthController`, `UserService`, `IUserRepository` / `SqliteUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite via repository port; bcrypt hashes + ELO (server only) |
+| Auth | `AuthController`, `UserService`, `IUserRepository` / `SqliteUserRepository` / `PostgresUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → SQLite via repository port (Postgres impl linked, not yet composition-root default); bcrypt hashes + ELO (server only) |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin `WebSocketServer` dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
 | Util | `Logger`, `Env` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`) |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual` | Load/scale sprites, play named state animations, read asset layout — depends on `Img` only |

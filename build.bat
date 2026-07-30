@@ -89,6 +89,21 @@ exit /b 0
         exit /b 1
     )
 
+    if defined LIBPQ_ROOT (
+        set "LIBPQ_HOME=!LIBPQ_ROOT!"
+    ) else if exist "C:\msys64\mingw64\include\libpq-fe.h" (
+        set "LIBPQ_HOME=C:\msys64\mingw64"
+    ) else (
+        echo ERROR: libpq not found. Set LIBPQ_ROOT to a PostgreSQL client prefix
+        echo ^(include\libpq-fe.h and lib\libpq*^), or install MSYS2 package
+        echo mingw-w64-x86_64-postgresql ^(default look path: C:\msys64\mingw64^).
+        exit /b 1
+    )
+    if not exist "!LIBPQ_HOME!\include\libpq-fe.h" (
+        echo ERROR: libpq-fe.h not found under !LIBPQ_HOME!\include
+        exit /b 1
+    )
+
     set GCC=%GPP:g++.exe=gcc.exe%
     if not exist "!GCC!" (
         where gcc >nul 2>&1
@@ -113,13 +128,14 @@ exit /b 0
     "!GCC!" -c third_party\bcrypt\src\wrapper.c -o build\bcrypt_wrapper.o -O2 -Ithird_party\bcrypt\include
     if errorlevel 1 exit /b 1
 
-    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp
-    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServer.exe -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp
+    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServer.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServer.exe
     echo Listening on ws://localhost:9002 — press Ctrl+C to stop.
     echo.
+    set "PATH=!LIBPQ_HOME!\bin;!PATH!"
     build\KungFuChessServer.exe
     exit /b %errorlevel%
 
@@ -142,6 +158,21 @@ exit /b 0
     )
     if not exist third_party\bcrypt\src\bcrypt.c (
         echo ERROR: third_party\bcrypt not found.
+        exit /b 1
+    )
+
+    if defined LIBPQ_ROOT (
+        set "LIBPQ_HOME=!LIBPQ_ROOT!"
+    ) else if exist "C:\msys64\mingw64\include\libpq-fe.h" (
+        set "LIBPQ_HOME=C:\msys64\mingw64"
+    ) else (
+        echo ERROR: libpq not found. Set LIBPQ_ROOT to a PostgreSQL client prefix
+        echo ^(include\libpq-fe.h and lib\libpq*^), or install MSYS2 package
+        echo mingw-w64-x86_64-postgresql ^(default look path: C:\msys64\mingw64^).
+        exit /b 1
+    )
+    if not exist "!LIBPQ_HOME!\include\libpq-fe.h" (
+        echo ERROR: libpq-fe.h not found under !LIBPQ_HOME!\include
         exit /b 1
     )
 
@@ -172,12 +203,13 @@ exit /b 0
         if errorlevel 1 exit /b 1
     )
 
-    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
-    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServerTests.exe -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
+    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServerTests.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServerTests.exe
     echo.
+    set "PATH=!LIBPQ_HOME!\bin;!PATH!"
     build\KungFuChessServerTests.exe
     exit /b %errorlevel%
 

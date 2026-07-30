@@ -10,7 +10,7 @@ todos:
     status: completed
   - id: postgres-repo
     content: PostgresUserRepository + USERS_DATABASE_URL + ensureSchema via libpq
-    status: pending
+    status: completed
   - id: switch-root
     content: WebSocketServer composition root owns Postgres; smoke AUTH/ELO
     status: pending
