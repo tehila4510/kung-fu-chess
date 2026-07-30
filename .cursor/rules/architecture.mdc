@@ -61,6 +61,38 @@ Server reuses the same `GameEngine` (no forked logic). `GameSession` publishes B
 - **Observer**: `EventBus` for MoveMade / PieceCaptured / GameEnded / ScoreUpdated / …
 - **Snapshot**: view reads `GameSnapshot`; never mutates `Board` directly
 
+## Server design document sync
+
+**Two scopes — do not conflate them:**
+
+| Scope | Source of truth | Describes |
+|-------|-----------------|-----------|
+| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Monolithic server today: SQLite auth, single websocketpp process, `ConnectionRegistry` / `RoomManager` / `MatchCoordinator`, seated soft-disconnect + ELO on `disconnect_timeout` |
+| **High-scale target** | `Server_Design.md` | Evolution toward 100M registered / 10M concurrent — Edge vs Authoritative, Redis, PostgreSQL, K8s, strands, observability |
+
+When implementing **scaling / distributed-server** work, follow the locked-in decisions below (full rationale in `Server_Design.md`). When we **change** any of them, update `Server_Design.md` in the same change.
+
+### Locked-in high-scale decisions (`Server_Design.md`)
+
+- **Messaging — Redis Pub/Sub only, not NATS.** One Redis for relay, routing maps, global matchmaking queue, and heartbeat/TTL. Fire-and-forget is acceptable (50ms tick resyncs state); JetStream persistence is out of scope. Redis itself must not be a SPOF — deploy with replication/failover (Sentinel or Cluster), same idea as Postgres HA (§6.5).
+- **Horizontal split — Edge vs Authoritative, not redirect.** Client keeps one WebSocket to its Edge for the whole match. Moves relay Edge → Redis `room:{roomId}` → Authoritative → `room:{roomId}:updates` → Edges → clients. **No** session redirect / reconnect-to-different-host for room join.
+- **Role mapping from current code:** `ConnectionRegistry` → Edge layer; `RoomManager` + `MatchCoordinator` + tick → Authoritative layer. Client (`IFrameStateSource`, remote input) unchanged — relay is server-side only.
+- **Matchmaking vs allocation:** ELO pairing (global Redis Sorted Set) is separate from choosing which Authoritative container hosts the room (Game Allocator; round-robin first, load-aware later).
+- **Room access — session ticket:** knowing/guessing `roomId` is not enough. On seat assignment, `MatchCoordinator`/`RoomManager` issues a short-lived **HMAC session ticket** bound to `userId` + `roomId`. Edge verifies the ticket **before** binding the WebSocket to that room (not only at AUTH). First successful use marks the ticket consumed in Redis (short TTL); replay of a leaked ticket is rejected.
+- **Database path:** PostgreSQL replaces SQLite gradually — single master first; read replicas and sharding only when measured need (but plan at least one replica for master-failover story — §6.4). Auth layer interface stays; persistence swap only. Move-log/history in separate store from day one of PG migration.
+- **Failure — player disconnect:** existing 20s grace, rebind, `disconnect_timeout` → forfeit + ELO — unchanged semantics for **client** disconnect.
+- **Failure — authoritative container crash:** **Void Match**, no ELO for either player — server fault, not player fault. Do **not** reuse disconnect-forfeit for container crash.
+- **Failure detection:** heartbeat + TTL on Redis keys (`room:{roomId}:owner_heartbeat`, `userId -> edge_container_id`); no proactive cleanup from crashed processes. Complements existing client reconnect path for Edge death.
+- **Failure — false-positive / split-brain:** heartbeat miss is not proof of death. Use a Redis **fencing token** (generation via `INCR` on room ownership). Writes and capacity updates must carry the generation; after reassignment to a successor with a higher generation, stale owners are fenced out (§6.1).
+- **Failure — PostgreSQL:** replica outage → drop from read routing. Master outage → promote a replica. Critical writes (esp. ELO) go through an **outbox** (local idempotent queue + retry worker), never blocking the room tick loop during promotion windows (§6.4).
+- **Concurrency target (per container):** shared `io_context` + multiple `run()` worker threads (~vCPU count); **strand per room** for game logic (no mutex in rules/engine path); narrow protection or dedicated strand for `RoomManager::rooms_`; bcrypt and DB on a **separate** thread pool, never on io workers. Strand serializes handlers only — it does **not** isolate process crashes (§6.3).
+- **Microservices (later, §7):** optional split Auth / Matchmaking / Game / History — not required for first scale-out. **`RuleEngine` stays in-process** in Game Service (never a network hop per move).
+- **Observability before distributed heartbeat (§6.6):** close existing log gaps, expose in-code gauges (`seatedCount`, queue size), basic HTTP `/health`, then Redis heartbeat/TTL + fencing.
+
+### Priority order (implementation roadmap)
+
+See `Server_Design.md` summary — PostgreSQL → Redis routing maps + session tickets → Edge/Authoritative + Pub/Sub → K8s autoscaling → strands/thread pool → observability → heartbeat/TTL + fencing + Void Match → PG/Redis failure plans (outbox, Sentinel/Cluster) → optional service split → replicas/sharding/binary protocol later.
+
 ## Adding features
 
 1. Place logic in the correct layer — not in `main`

@@ -18,6 +18,7 @@ alwaysApply: true
    - `.cursor/rules/agents.mdc` (primary)
    - `AGENTS.md` (keep in sync with agents.mdc)
    - Relevant `.cursor/rules/*.mdc` (e.g. `architecture.mdc`, `model-rules.mdc`)
+   - **`Server_Design.md`** when a **server / high-scale architecture** decision differs from that document — and update **`architecture.mdc`** (Server design document sync) when locked-in decisions there change
 7. Do not commit unless the user explicitly asks
 
 ### Layer rule files (apply when editing matching files)

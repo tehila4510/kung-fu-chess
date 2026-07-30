@@ -15,7 +15,7 @@
 | **`RoomManager`** | מחזיק את מפת החדרים הפעילים (`rooms_`) בזיכרון, כולל יצירה/מחיקה. דורש הגנת concurrency משלו (סעיף 5) | קיים |
 | **`MatchCoordinator`** | מאצ'מייקינג מבוסס ELO. **דורש שינוי אמיתי**: כרגע זה `std::map` מקומי בתוך תהליך יחיד — במודל מבוזר, תור המאצ'מייקינג חייב להיות **גלובלי** (משותף לכל ה-containers), לא פנימי לכל אחד בנפרד. הפתרון: Redis Sorted Set גלובלי לפי ELO, ו-worker (יכול לרוץ על כל container) שמושך זוגות מהתור ומקצה אותם ל-authoritative container פנוי | קיים, **דורש עיצוב מחדש לשכבה המבוזרת** |
 | **`RuleEngine`** | חוקי המשחק — תלות משותפת, מקומפלת לשני הבינרים (client + server). ללא שינוי בעולם המבוזר, ממשיך לשמש גם לחיזוי לקוח (client-side prediction) וגם כמקור האמת בצד ה-authoritative | קיים, ללא שינוי |
-| **Redis** | ארבעה תפקידים נפרדים: (1) Pub/Sub relay בין Edge ל-Authoritative (סעיף 2), (2) מיפויי ניתוב `userId->edge_container_id` / `roomId->authoritative_container_id`, (3) heartbeat/TTL keys לזיהוי קריסות (סעיף 6), (4) תור מאצ'מייקינג גלובלי (Sorted Set) | חדש |
+| **Redis** | ארבעה תפקידים נפרדים: (1) Pub/Sub relay בין Edge ל-Authoritative (סעיף 2), (2) מיפויי ניתוב `userId->edge_container_id` / `roomId->authoritative_container_id`, (3) heartbeat/TTL keys לזיהוי קריסות (סעיף 6), (4) תור מאצ'מייקינג גלובלי (Sorted Set)<br><br>**הערה — NATS מול Redis Pub/Sub:** המסמך המקורי (KamaTech) מציע את שתיהן כאופציות שקולות ("NATS / Redis PubSub"). נבחר Redis Pub/Sub מהסיבות הבאות: (1) כבר בשימוש אצלנו לכל שאר התפקידים — routing, matchmaking queue, heartbeat/TTL — הוספת NATS מוסיפה רכיב תשתית נפרד לתחזוקה בלי צורך אמיתי. (2) state המשחק אפמרי ומתעדכן כל 50ms — הודעה שאבדה מתוקנת ב-snapshot הבא, כך שה-persistence guarantee של NATS JetStream לא נותן ערך שמצדיק את המורכבות הנוספת. | חדש |
 | **PostgreSQL (Master + Replicas)** | מחליף את SQLite — נתוני משתמשים, אימות, היסטוריית ELO (סעיף 1) | מחליף רכיב קיים |
 | **Kubernetes / K3s** | אורקסטרציה: ניהול מחזור חיים של containers, autoscaling לפי כלל ה-70%, health checks | חדש |
 
@@ -65,6 +65,18 @@
 **מיפוי ב-Redis** (לא לצורך redirect, אלא לניתוב הודעות):
 1. `roomId -> authoritative_container_id` — לאיזה ערוץ Pub/Sub Edge containers צריכים לפרסם/להאזין.
 2. `userId -> edge_container_id` — למי לשדר updates.
+
+**הפרדה בין Matchmaking ל-Allocation:**
+
+שתי אחריויות נפרדות לוגית, גם אם לא שירותים נפרדים בשלב זה:
+- **Matchmaking** — מי משחק נגד מי (ELO pairing מתוך Redis Sorted Set)
+- **Allocation** — על איזה Authoritative container ירוץ החדר שנוצר
+
+אחרי שנמצא זוג ב-`MatchCoordinator`, קריאה נפרדת (פונקציה/מודול ייעודי) בוחרת container פנוי — בשלב ראשון round-robin פשוט על רשימת containers רשומים ב-Redis, בהמשך ניתן להרחיב ל-load-aware (מפת `container_id -> current_load`). ההפרדה הלוגית הזו היא שמאפשרת בעתיד לחלץ Game Allocator לשירות נפרד (סעיף 7) בלי re-write.
+
+**אימות גישה לחדר (Session Ticket):**
+
+מיפוי `roomId -> authoritative_container_id` בלבד לא מספיק כדי למנוע שחקן מלנסות "להצטרף" לחדר שהוא לא חלק ממנו — הצטרפות דורשת רק לדעת/לנחש `roomId`. הפתרון: כשה-`MatchCoordinator`/`RoomManager` מקצה שחקן לחדר, הוא מנפיק לו **session ticket** — token חתום (HMAC, תפוגה קצרה) שמקושר ל-`userId` ול-`roomId` הספציפיים, ומועבר ללקוח יחד עם פרטי החיבור. ה-Edge container מאמת את ה-ticket **לפני** שהוא מקשר את חיבור ה-WebSocket לחדר (לא רק בזמן ה-handshake הראשוני מול Auth) — ודוחה חיבור שה-ticket שלו חסר, פג תוקף, או לא תואם לחדר/שחקן שהוא מוצג עבורם. כדי למנוע שימוש חוזר ב-ticket שדלף (חיבור שני ממכשיר אחר עם אותו token תוך חלון התוקף), ה-ticket מסומן כ"נוצל" ב-Redis (מפתח עם TTL קצר) בפעם הראשונה שהוא מאומת בהצלחה, וכל ניסיון נוסף להשתמש בו נדחה גם אם עוד לא פג.
 
 **Redis Pub/Sub מול NATS:** Redis Pub/Sub הוא fire-and-forget בלי persistence — וזה מספיק כאן, כי state המשחק ממילא אפמרי ומבוסס tick (הודעה שאבדה מתוקנת ב-snapshot הבא). NATS JetStream נותן persistence אך זו תוספת מורכבות מיותרת למשחק שמתעדכן כל 50ms ממילא.
 
@@ -143,6 +155,11 @@ container מקבל הקצאת CPU מ-K8s (לרוב כמה vCPU, לא אחת). **
 - מפתח `room:{roomId}:owner_heartbeat` ב-Redis, עם TTL קצר (3-5 שניות), שה-authoritative container מרענן כל שנייה כל עוד החדר חי.
 - אם ה-TTL פג — סימן שה-container קרס בלי הזדמנות "לדווח" על עצמו. Edge container שמנסה לפרסם ל-channel ומקבל שקט (או process חיצוני שסורק heartbeats שפגו) מזהה את המצב ומפעיל Void Match.
 
+**מקרה גבול — false positive (לא קריסה אמיתית, רק תקלת רשת מול Redis):**
+פספוס רענון heartbeat אחד לא מוכיח שה-container באמת מת — יכול להיות blip רגעי בחיבור שלו מול Redis בלבד, כשה-container עצמו עדיין חי לגמרי ועדיין משרת את השחקנים שכבר מחוברים אליו (במודל שלנו הם מחוברים ל-Edge, לא ישירות ל-Authoritative, אבל ה-Authoritative עדיין "מחזיק" את ה-state של החדר). אם ה-container הזה "מתאושש" אחרי שכבר הוכרז מת והוחלף — הוא עלול להמשיך לחשוב שהוא הבעלים של אותם חדרים, ולנסות לעבד מהלכים במקביל למחליף שלו (split-brain).
+
+**הפתרון: fencing token (generation number).** בכל פעם שcontainer נרשם/נרשם-מחדש כבעלים של heartbeat key עבור חדר, ה-Redis (דרך `INCR`) מנפיק לו מספר generation עולה. כל כתיבה עתידית שהוא מבצע לאותו חדר (עדכון state, שחרור capacity) חייבת לצרף את המספר הזה. ברגע שה-container הוכרז מת והחדר שויך למחליף (עם generation חדש וגבוה יותר), כל כתיבה עם generation ישן נדחית — container ש"קם לתחייה" מזהה שהוא fenced-out ולא יכול לגזול בעלות בחזרה מהמחליף שלו. זה מגן רק על מקרה ה-false-positive; טיפול הקריסה האמיתית (heartbeat + Void Match) לא משתנה.
+
 **Snapshot ל-Redis:** אופציונלי, לא הכרחי בשלב הזה. snapshot קליל (board position, תור, שעונים) כל שנייה יכול לאפשר שחזור עתידי — אבל שחזור אמיתי של state מנוע המשחק הוא מורכב, ולמשחק של 30-90 שניות ה-ROI מוטל בספק מול Void Match פשוט. שווה לדחות את זה עד שיש דרישה קונקרטית למשחקים ארוכים יותר.
 
 ### 6.2 קריסת Edge container (מיפויים יתומים)
@@ -173,6 +190,38 @@ container מקבל הקצאת CPU מ-K8s (לרוב כמה vCPU, לא אחת). **
 - **כיסוי בדיקות גבוה על `RuleEngine`** (כבר קיימים 93 טסטים) — מוריד הסתברות, לא מבטל.
 - **מנגנון ה-heartbeat/TTL מ-6.1/6.2 הוא בדיוק ה-damage control הרלוונטי כאן**: לא משנה למה ה-process קרס (כולל segfault) — ברגע שה-heartbeat פג, שאר המערכת מזהה ומכריזה Void Match על כל החדרים שהיו עליו. המנגנון שכבר תוכנן מכסה את התוצאה, גם אם לא את הסיבה.
 
+### 6.4 כשל PostgreSQL
+
+עד כה (6.1-6.3) כוסתה קריסת containers של המשחק בזמן אמת. כשל ב-**PostgreSQL** הוא סוג תקלה נפרד — לא נוגע לחדרים חיים, אלא לנתיב ה-persistence (auth, ELO, היסטוריה) — ודורש תשובה משלו, כי המסמך המקורי (וההנחיה מהצוות) דורשים תוכנית מפורשת לכשל שרת **וגם** מסד נתונים.
+
+בהינתן ה-Master היחיד משלב 1 (בלי sharding בשלב הזה, לפי סדר העדיפויות שנקבע), יש לתכנן קדימה לפחות ל-**Read Replica אחד** גם אם הוא לא ממומש עדיין בפועל, כדי שסיפור הכשל יהיה שלם:
+
+- **כשל Read Replica (המקרה הקל):** replica שנופל מוסר בפשטות ממאגר הניתוב לקריאות (health-check), וקריאות לאותו shard/DB ממשיכות מול הreplicas הנותרים. אין השפעה על נתיב הכתיבה.
+- **כשל ה-Master עצמו (המקרה שדורש תוכנית):** אובדן ה-Master דורש promotion של אחד ה-replicas ל-Master חדש — אוטומטית (כלי failover ייעודי) או ידנית (על-ידי on-call), תלוי בבשלות התפעולית בשלב הזה. **חלון ה-promotion** (הזמן בין נפילת ה-Master הישן לזמינות הכתיבה של החדש) הוא הפער הקריטי — כל כתיבה (למשל עדכון ELO) שמנסה לקרות באותו חלון נכשלת/מתעכבת. הפתרון: writes קריטיים (בעיקר עדכוני ELO בסיום משחק) לא נכתבים ישירות ל-DB מתוך ה-tick loop של החדר — הם נרשמים תחילה כ-outbox entry (תור/רשומה מקומית, כתיבה יחידה, idempotent), ו-worker נפרד מנסה שוב לכתוב אותם ל-Postgres. אם הכתיבה נכשלת בגלל חלון ה-promotion, ה-worker פשוט מנסה שוב כשה-Master החדש זמין — בלי לאבד את העדכון ובלי לחסום את tick loop של המשחק על round-trip ל-DB.
+
+### 6.5 כשל Redis (שכבת ה-Registry/Directory)
+
+Redis משמש אצלנו לארבעה תפקידים קריטיים (Pub/Sub relay, מיפויי ניתוב, heartbeat/TTL, תור מאצ'מייקינג) — כל החלטת ניתוב במערכת (סעיפים 2, 6.1, 6.2) תלויה בו, ולכן הוא לא יכול להיות single point of failure בעצמו. הפתרון עקבי עם הגישה ל-Postgres: להריץ את Redis כפריסה קטנה עם replication/clustering ו-failover אוטומטי (למשל Redis Sentinel או Redis Cluster) במקום instance בודד — אותה צורת פתרון כמו ב-6.4, לא מנגנון חדש.
+
+---
+
+## 6.6 Observability — מצב קיים ותוכנית
+
+**מצב קיים** (על בסיס מיפוי מפורט של הקוד):
+
+- **Logs:** `Logger` thread-safe (`std::mutex`, 3 רמות: `Info`/`Warn`/`Error`, session separator, append-only, mirror ל-console), משמש הן server והן client, עם `tee()` ל-bus subscribers (`MoveLogSubscriber`, `SoundSubscriber`). **חסר:** לוג לסיום משחק רגיל (לכידת מלך — נרשם רק עדכון ELO, בלי `"Match N ended"`), auth failures (`bad_password` מוחזר ללקוח אך לא נרשם בשרת), room create/join errors בצד שרת, לוג ל-`disconnect_timeout`/`tearDownMatch`/`eraseRoom`.
+- **Metrics:** אין מערכת exposure (לא Prometheus, לא counters/histograms מפורסמים). state פנימי שמתאים ל-gauges **כבר קיים בקוד** — `ConnectionRegistry::size()`/`seatedCount()`, `MatchQueue::size()`/`bucketCount()`/`bucketSize()`, `RoomManager::nextMatchId_` — אך `seatedCount()` ו-`MatchQueue` metrics נגישים כרגע **רק מטסטים**, לא מ-production code path.
+- **Health:** אין HTTP endpoint (`/health`, `/readyz`), אין heartbeat מפורש בין client ל-server. אותות "חיים" עקיפים בלבד: WebSocket handshake + `auth_required`, tick loop פנימי (50ms, לא נגיש מבחוץ), port listen.
+
+**תוכנית מדורגת** (מתוך מיפוי הפערים, לפני מעבר ל-heartbeat/TTL המבוזר של סעיף 6.1-6.2):
+
+1. **סגירת פערי לוג קיימים** — סיום משחק רגיל, auth failures, room create/join errors בצד שרת. עלות נמוכה, תועלת מיידית, לא תלוי ברכיב תשתית חדש.
+2. **חשיפת ה-metrics הקיימים** כ-accessors נגישים מ-production code (לא רק מטסטים) — `ConnectionRegistry::seatedCount()`, `MatchQueue` gauges.
+3. **HTTP `/health` בסיסי** — readiness/liveness מינימלי, לא תלוי ב-Redis עדיין.
+4. **Heartbeat/TTL** — ממוזג עם סעיף 6.1-6.2; זו אותה תשתית בדיוק (מפתחות Redis עם TTL, מרוענן מה-container החי), לא רכיב Observability נפרד מבחינת המימוש.
+
+זהו תנאי מקדים ישיר לדרישת ה-Observability בדיאגרמת KamaTech (logs, metrics, alerts, load tests) — כרגע קיימת רק שכבת ה-logs, וגם היא עם פערים נקודתיים.
+
 ---
 
 ## 7. פירוק למיקרוסרביסים — לא רק הכפלה אופקית של אותו קוד
@@ -192,7 +241,7 @@ container מקבל הקצאת CPU מ-K8s (לרוב כמה vCPU, לא אחת). **
 | שירות | אחראי על | תקשורת |
 |---|---|---|
 | **Auth Service** | login/register, `bcrypt`, מול PostgreSQL | REST/gRPC, stateless, קל לסקל |
-| **Matchmaking Service** | תור ה-ELO הגלובלי (Redis Sorted Set, סעיף "רכיבי המערכת"), שיוך שחקנים ל-Authoritative container פנוי. **חשוב:** הפיצול לשירות נפרד פותר בידוד תהליכים בלבד — לא את בעיית ה-state המשותף. גם אם `MatchCoordinator` יושב בשירות נפרד, הוא עדיין חייב לקרוא/לכתוב ל-Redis כמקור אמת יחיד, כדי לתמוך בכמה replicas של השירות עצמו בלי לפצל את התור בטעות בין עותקים | קורא/כותב ל-Redis בלבד, לא נוגע בלוגיקת משחק |
+| **Matchmaking Service** | תור ה-ELO הגלובלי (Redis Sorted Set, סעיף "רכיבי המערכת"), שיוך שחקנים ל-Authoritative container פנוי (כולל Game Allocator, ראו סעיף 2). **חשוב:** הפיצול לשירות נפרד פותר בידוד תהליכים בלבד — לא את בעיית ה-state המשותף. גם אם `MatchCoordinator` יושב בשירות נפרד, הוא עדיין חייב לקרוא/לכתוב ל-Redis כמקור אמת יחיד, כדי לתמוך בכמה replicas של השירות עצמו בלי לפצל את התור בטעות בין עותקים | קורא/כותב ל-Redis בלבד, לא נוגע בלוגיקת משחק |
 | **Game Service (Edge + Authoritative)** | הליבה בזמן אמת — tick loop, `RuleEngine`, `RoomManager` | Pub/Sub (סעיף 2) |
 | **History / Analytics** | כתיבת `move-log`, עדכון ELO אחרי סיום משחק | אסינכרוני לגמרי, מחוץ לנתיב הקריטי — אפשר להתחיל עם כתיבה אסינכרונית פשוטה בלי שירות נפרד, ולפצל רק כשיש עומס שמצדיק |
 
@@ -203,10 +252,11 @@ container מקבל הקצאת CPU מ-K8s (לרוב כמה vCPU, לא אחת). **
 ## סיכום — סדר עדיפויות מעשי
 
 1. PostgreSQL Master יחיד (מחליף SQLite) — שינוי הכי פשוט עם התועלת המיידית ביותר.
-2. Redis לרישום `userId -> edge_container` ו-`roomId -> authoritative_container`.
+2. Redis לרישום `userId -> edge_container` ו-`roomId -> authoritative_container`, כולל הפרדה לוגית Matchmaking/Allocation ואימות גישה לחדר דרך session ticket (סעיף 2).
 3. הפרדת Edge (מחזיק חיבורים) מ-Authoritative (מחזיק state), עם Pub/Sub ביניהם (סעיף 2).
 4. K8s/K3s עם autoscaling policy (כלל ה-70%).
 5. Thread pool על io_context משותף + strand per room (סעיף 5) — ניצול מלא של הליבות בכל container, בלי mutex בלוגיקת המשחק.
-6. Heartbeat + TTL על מיפויי Redis (userId->edge, room owner) — self-healing בלי cleanup יזום, ומדיניות Void Match לקריסת authoritative (סעיף 6).
-7. פירוק לשירותים נפרדים (Auth / Matchmaking / Game / History) — לא הכרחי מהיום הראשון, אבל מומלץ לפני שסקיילינג הופך לצורך דחוף (סעיף 7).
-8. רק בהמשך: Read Replicas, Sharding, פרוטוקול בינארי.
+6. Observability — סגירת פערי לוג קיימים, חשיפת metrics, health endpoint בסיסי (סעיף 6.6), ולאחר מכן heartbeat + TTL (כולל fencing tokens נגד split-brain) על מיפויי Redis (userId->edge, room owner) — self-healing בלי cleanup יזום, ומדיניות Void Match לקריסת authoritative (סעיף 6.1-6.3).
+7. תוכנית כשל ל-PostgreSQL (replica vs. master promotion, outbox לכתיבות ELO) ול-Redis עצמו (replication/clustering) — סעיף 6.4-6.5.
+8. פירוק לשירותים נפרדים (Auth / Matchmaking / Game / History) — לא הכרחי מהיום הראשון, אבל מומלץ לפני שסקיילינג הופך לצורך דחוף (סעיף 7).
+9. רק בהמשך: Read Replicas, Sharding, פרוטוקול בינארי.

@@ -208,6 +208,7 @@ Applies to: `model/`, `realtime/`, low-level helpers (`BoardMapper` constructor,
   - `.cursor/rules/agents.mdc` (primary for Cursor)
   - `AGENTS.md` (keep in sync with agents.mdc)
   - Relevant `.cursor/rules/*.mdc` layer files as needed
+  - **`Server_Design.md`** when a **server / high-scale architecture** decision differs from that document — and update **`architecture.mdc`** (Server design document sync) when locked-in decisions there change
 - Keep changes minimal and focused on the requested task
 - Place logic in the correct layer — not in `main`
 - Match naming: PascalCase classes, camelCase methods
