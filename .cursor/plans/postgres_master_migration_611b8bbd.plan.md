@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: remove-sqlite
     content: Drop amalgamation from CMake/build.bat; update README + agent docs
-    status: pending
+    status: completed
 isProject: false
 ---
 

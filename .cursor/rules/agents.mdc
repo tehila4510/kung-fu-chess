@@ -58,7 +58,7 @@ include/
 ├── view/        Img (OpenCV wrapper), Renderer
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
-├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository; SqliteUserRepository still linked); PasswordHasher (bcrypt), Elo
+├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
@@ -77,8 +77,8 @@ include/
 > `MatchRoom` (multiple concurrent matches). Private rooms via `CREATE_ROOM`/`JOIN_ROOM`/`LEAVE_ROOM`
 > (code-keyed waiting rooms on `RoomManager`; bypass ELO queue). Further `JOIN_ROOM` on a live code
 > seats `Viewer` spectators on `MatchRoom` (read-only state via `appendBroadcast`; spectator disconnect
-> does not soft-disconnect). Users/ratings in SQLite via `auth/` (`AuthController` → `UserService` →
-> `PostgresUserRepository`, bcrypt hashes). Per-match `RatingSubscriber` updates ELO on `GameEnded` through `UserService`.
+> does not soft-disconnect). Users/ratings in PostgreSQL via `auth/` (`AuthController` → `UserService` →
+> `IUserRepository` / `PostgresUserRepository`, bcrypt hashes). Per-match `RatingSubscriber` updates ELO on `GameEnded` through `UserService`.
 > `SoundSubscriber` plays WAV cues from `assets/sounds/` (`select`, `deselect`, `move`, `jump`, `capture`,
 > `promote`, `game_end`, `game_start`). Graphics shows a centered **GAME OVER** banner when the game ends,
 > and White/Black side panels list moves (piece, from-to, game-clock time) and capture

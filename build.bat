@@ -78,11 +78,6 @@ exit /b 0
         echo Run the clone commands from README.md "Server dependencies" section.
         exit /b 1
     )
-    if not exist third_party\sqlite\sqlite3.c (
-        echo ERROR: third_party\sqlite amalgamation not found.
-        echo Run the download commands from README.md "Server dependencies" section.
-        exit /b 1
-    )
     if not exist third_party\bcrypt\src\bcrypt.c (
         echo ERROR: third_party\bcrypt not found.
         echo Run the clone/copy commands from README.md "Server dependencies" section.
@@ -108,15 +103,11 @@ exit /b 0
     if not exist "!GCC!" (
         where gcc >nul 2>&1
         if errorlevel 1 (
-            echo gcc not found. Needed to compile sqlite3.c / bcrypt C sources.
+            echo gcc not found. Needed to compile bcrypt C sources.
             exit /b 1
         )
         set GCC=gcc
     )
-
-    echo Compiling sqlite3...
-    "!GCC!" -c third_party\sqlite\sqlite3.c -o build\sqlite3.o -O2 -DSQLITE_THREADSAFE=1
-    if errorlevel 1 exit /b 1
 
     echo Compiling bcrypt...
     "!GCC!" -c third_party\bcrypt\src\bcrypt.c -o build\bcrypt.o -O2 -Ithird_party\bcrypt\include
@@ -128,9 +119,9 @@ exit /b 0
     "!GCC!" -c third_party\bcrypt\src\wrapper.c -o build\bcrypt_wrapper.o -O2 -Ithird_party\bcrypt\include
     if errorlevel 1 exit /b 1
 
-    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp
-    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServer.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp
+    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServer.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServer.exe
     echo Listening on ws://localhost:9002 — press Ctrl+C to stop.
@@ -150,10 +141,6 @@ exit /b 0
     )
     if not exist third_party\json\single_include\nlohmann\json.hpp (
         echo ERROR: third_party\json not found.
-        exit /b 1
-    )
-    if not exist third_party\sqlite\sqlite3.c (
-        echo ERROR: third_party\sqlite amalgamation not found.
         exit /b 1
     )
     if not exist third_party\bcrypt\src\bcrypt.c (
@@ -180,17 +167,12 @@ exit /b 0
     if not exist "!GCC!" (
         where gcc >nul 2>&1
         if errorlevel 1 (
-            echo gcc not found. Needed to compile sqlite3.c / bcrypt C sources.
+            echo gcc not found. Needed to compile bcrypt C sources.
             exit /b 1
         )
         set GCC=gcc
     )
 
-    if not exist build\sqlite3.o (
-        echo Compiling sqlite3...
-        "!GCC!" -c third_party\sqlite\sqlite3.c -o build\sqlite3.o -O2 -DSQLITE_THREADSAFE=1
-        if errorlevel 1 exit /b 1
-    )
     if not exist build\bcrypt.o (
         echo Compiling bcrypt...
         "!GCC!" -c third_party\bcrypt\src\bcrypt.c -o build\bcrypt.o -O2 -Ithird_party\bcrypt\include
@@ -203,9 +185,9 @@ exit /b 0
         if errorlevel 1 exit /b 1
     )
 
-    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\SqliteUserRepository.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
-    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\sqlite -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\sqlite3.o build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServerTests.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\PostgresUserRepositoryTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
+    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServerTests.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServerTests.exe
     echo.

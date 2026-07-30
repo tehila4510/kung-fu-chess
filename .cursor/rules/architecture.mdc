@@ -67,7 +67,7 @@ Server reuses the same `GameEngine` (no forked logic). `GameSession` publishes B
 
 | Scope | Source of truth | Describes |
 |-------|-----------------|-----------|
-| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Monolithic server today: SQLite auth, single websocketpp process, `ConnectionRegistry` / `RoomManager` / `MatchCoordinator`, seated soft-disconnect + ELO on `disconnect_timeout` |
+| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Monolithic server today: PostgreSQL Master auth via `IUserRepository` / `PostgresUserRepository`, single websocketpp process, `ConnectionRegistry` / `RoomManager` / `MatchCoordinator`, seated soft-disconnect + ELO on `disconnect_timeout` |
 | **High-scale target** | `Server_Design.md` | Evolution toward 100M registered / 10M concurrent — Edge vs Authoritative, Redis, PostgreSQL, K8s, strands, observability |
 
 When implementing **scaling / distributed-server** work, follow the locked-in decisions below (full rationale in `Server_Design.md`). When we **change** any of them, update `Server_Design.md` in the same change.

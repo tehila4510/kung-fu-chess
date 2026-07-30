@@ -42,14 +42,6 @@ git clone --depth 1 https://github.com/zaphoyd/websocketpp.git third_party/webso
 git clone --depth 1 --branch asio-1-28-0 https://github.com/chriskohlhoff/asio.git third_party/asio
 git clone --depth 1 https://github.com/nlohmann/json.git third_party/json
 
-# SQLite amalgamation (official C source — single .c/.h, no external deps)
-Invoke-WebRequest -Uri "https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip" -OutFile sqlite-amalgamation.zip
-Expand-Archive sqlite-amalgamation.zip -DestinationPath third_party/_sqlite_extract -Force
-New-Item -ItemType Directory -Force -Path third_party/sqlite | Out-Null
-Copy-Item third_party/_sqlite_extract/sqlite-amalgamation-3460100/sqlite3.c third_party/sqlite/
-Copy-Item third_party/_sqlite_extract/sqlite-amalgamation-3460100/sqlite3.h third_party/sqlite/
-Remove-Item -Recurse -Force third_party/_sqlite_extract, sqlite-amalgamation.zip
-
 # Portable bcrypt (Openwall crypt_blowfish + wrapper; https://github.com/trusch/libbcrypt)
 git clone --depth 1 https://github.com/trusch/libbcrypt.git third_party/_libbcrypt
 New-Item -ItemType Directory -Force -Path third_party/bcrypt/include/bcrypt, third_party/bcrypt/src | Out-Null
@@ -70,11 +62,15 @@ Copy-Item third_party/_libbcrypt/src/bcrypt.c,
   Set-Content third_party/bcrypt/src/bcrypt.c -NoNewline
 Remove-Item -Recurse -Force third_party/_libbcrypt
 
-# PostgreSQL client (libpq) — required to compile PostgresUserRepository (dual-link with SQLite for now).
+# PostgreSQL client (libpq) — required for the server (PostgresUserRepository).
 # MSYS2 MinGW: pacman -S mingw-w64-x86_64-postgresql
-# Or set LIBPQ_ROOT to a prefix that has include/libpq-fe.h and lib/libpq*.
+# Or set LIBPQ_ROOT to a prefix with include/libpq-fe.h and lib/libpq*.
 # Official installer: https://www.postgresql.org/download/windows/
+# Runtime: ensure libpq.dll (+ OpenSSL deps) are on PATH or next to the exe
+# (build.bat prepends LIBPQ_HOME\bin when launching the server / server-test).
 ```
+
+Also run a PostgreSQL **server** and create the users DB (see `USERS_DATABASE_URL` in `.env.example`). Copy `.env.example` → `.env`.
 
 > Pin **Asio 1.28.0** (`asio-1-28-0`). Newer Asio removed APIs that websocketpp still calls (`expires_from_now`). No Boost required.
 
@@ -85,7 +81,6 @@ Expected include / source roots used by the build:
 | websocketpp | `third_party/websocketpp` |
 | Asio standalone 1.28 (no Boost) | `third_party/asio/asio/include` |
 | nlohmann/json | `third_party/json/single_include` |
-| SQLite amalgamation | `third_party/sqlite/sqlite3.c` + `sqlite3.h` |
 | bcrypt (vendored C) | `third_party/bcrypt/src/*.c` + `include/bcrypt/` |
 | libpq (PostgreSQL client) | `LIBPQ_ROOT` or `C:\msys64\mingw64` (MSYS2 `mingw-w64-x86_64-postgresql`) |
 
@@ -95,7 +90,7 @@ Then:
 .\build.bat server
 ```
 
-Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (register-or-login, bcrypt + PostgreSQL) → `PLAY` / rooms → play. Users and ratings live in PostgreSQL (`USERS_DATABASE_URL`, default `postgresql://localhost:5432/kungfu_users`; rating starts at 1200; ELO K=32 on `GameEnded`).
+Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (register-or-login, bcrypt + PostgreSQL) → `PLAY` / rooms → play. Users and ratings live in PostgreSQL (`USERS_DATABASE_URL`, fallback `postgresql://localhost:5432/kungfu_users`; rating starts at 1200; ELO K=32 on `GameEnded`). Optional integration test: set `KFC_PG_TEST_URL` then `.\build.bat server-test`.
 
 **Wire protocol (hybrid):**
 
@@ -123,7 +118,7 @@ include/
 
 src/             mirrors include/ + main.cpp + client_main.cpp + server_main.cpp
 assets/          board.png (background), piece sprites, configs, board.csv
-third_party/     websocketpp, asio, nlohmann/json, sqlite, bcrypt (cloned/downloaded locally)
+third_party/     websocketpp, asio, nlohmann/json, bcrypt (cloned/downloaded locally); libpq external
 tests/           unit tests
 build.bat        primary Windows build script
 CMakeLists.txt   optional CMake build

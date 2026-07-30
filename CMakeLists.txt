@@ -133,7 +133,6 @@ add_test(NAME KungFuChessEngineTests COMMAND KungFuChessEngineTests)
 set(WEBSOCKETPP_DIR "${PROJECT_SOURCE_DIR}/third_party/websocketpp")
 set(ASIO_DIR "${PROJECT_SOURCE_DIR}/third_party/asio/asio/include")
 set(JSON_DIR "${PROJECT_SOURCE_DIR}/third_party/json/single_include")
-set(SQLITE_DIR "${PROJECT_SOURCE_DIR}/third_party/sqlite")
 set(BCRYPT_DIR "${PROJECT_SOURCE_DIR}/third_party/bcrypt")
 
 # Prefer env LIBPQ_ROOT / MSYS2 mingw64 when FindPostgreSQL needs a hint.
@@ -146,13 +145,8 @@ endif()
 if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
    AND EXISTS "${ASIO_DIR}/asio.hpp"
    AND EXISTS "${JSON_DIR}/nlohmann/json.hpp"
-   AND EXISTS "${SQLITE_DIR}/sqlite3.c"
    AND EXISTS "${BCRYPT_DIR}/src/bcrypt.c")
     find_package(PostgreSQL REQUIRED)
-
-    add_library(sqlite3_amalgamation STATIC "${SQLITE_DIR}/sqlite3.c")
-    target_include_directories(sqlite3_amalgamation PUBLIC "${SQLITE_DIR}")
-    target_compile_definitions(sqlite3_amalgamation PRIVATE SQLITE_THREADSAFE=1)
 
     add_library(bcrypt_vendored STATIC
         "${BCRYPT_DIR}/src/bcrypt.c"
@@ -176,7 +170,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/MoveLogSubscriber.cpp
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
-        src/auth/SqliteUserRepository.cpp
         src/auth/PostgresUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
@@ -189,7 +182,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
     target_link_libraries(KungFuChessServer PRIVATE
         kfc_engine
         kfc_protocol_server
-        sqlite3_amalgamation
         bcrypt_vendored
         PostgreSQL::PostgreSQL
     )
@@ -198,7 +190,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ${WEBSOCKETPP_DIR}
         ${ASIO_DIR}
         ${JSON_DIR}
-        ${SQLITE_DIR}
         ${BCRYPT_DIR}/include
     )
     target_compile_definitions(KungFuChessServer PRIVATE
@@ -218,6 +209,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/RoomManagerWaitingTest.cpp
         tests/GameSessionWireTest.cpp
         tests/UserServiceAuthTest.cpp
+        tests/PostgresUserRepositoryTest.cpp
         tests/LoggerTest.cpp
         tests/WebSocketServerSafetyNetTest.cpp
         tests/InternalErrorDeserializeTest.cpp
@@ -234,7 +226,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/bus/MoveLogSubscriber.cpp
         src/bus/SoundSubscriber.cpp
         src/bus/RatingSubscriber.cpp
-        src/auth/SqliteUserRepository.cpp
         src/auth/PostgresUserRepository.cpp
         src/auth/UserService.cpp
         src/auth/AuthController.cpp
@@ -251,7 +242,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         kfc_engine
         kfc_protocol_server
         kfc_protocol_client
-        sqlite3_amalgamation
         bcrypt_vendored
         PostgreSQL::PostgreSQL
     )
@@ -261,7 +251,6 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ${WEBSOCKETPP_DIR}
         ${ASIO_DIR}
         ${JSON_DIR}
-        ${SQLITE_DIR}
         ${BCRYPT_DIR}/include
     )
     target_compile_definitions(KungFuChessServerTests PRIVATE

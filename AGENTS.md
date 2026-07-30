@@ -20,14 +20,14 @@ include/
 ├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
-├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository; SqliteUserRepository still linked); PasswordHasher (bcrypt), Elo
+├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
 ├── util/        Logger (Info/Warn/Error activity log → logs/server.log / logs/client.log); Env (loadDotEnv + getenv fallbacks for ops config)
 ├── App.h        Composition root (console)
 
 src/             mirrors include/ paths + main.cpp + client_main.cpp + server_main.cpp
-third_party/     websocketpp, asio, nlohmann/json, sqlite, bcrypt (see README)
+third_party/     websocketpp, asio, nlohmann/json, bcrypt (see README); libpq external
 build.bat        primary Windows build script
 CMakeLists.txt   optional CMake build
 .cursor/rules/   Cursor MDC rules (agents.mdc = entry point)
