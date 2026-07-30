@@ -118,3 +118,7 @@ std::uint16_t envOrUint16(const char* key, std::uint16_t fallback) {
     }
     return static_cast<std::uint16_t>(v);
 }
+
+std::string usersDatabaseUrl() {
+    return envOr("USERS_DATABASE_URL", kDefaultUsersDatabaseUrl);
+}

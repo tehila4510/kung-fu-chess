@@ -95,7 +95,7 @@ Then:
 .\build.bat server
 ```
 
-Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (register-or-login, bcrypt + SQLite) → seat White then Black → play. Further connections are rejected (spectator/Room support TODO later). Users and ratings live in `data/users.db` (rating starts at 1200; ELO K=32 on `GameEnded`).
+Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (register-or-login, bcrypt + PostgreSQL) → `PLAY` / rooms → play. Users and ratings live in PostgreSQL (`USERS_DATABASE_URL`, default `postgresql://localhost:5432/kungfu_users`; rating starts at 1200; ELO K=32 on `GameEnded`).
 
 **Wire protocol (hybrid):**
 

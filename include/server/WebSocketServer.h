@@ -62,7 +62,7 @@ class WebSocketServer {
     void sendAll(const std::vector<OutboundMessage>& messages);
 
 public:
-    // nullptr → SqliteUserRepository from USERS_DB_PATH (default data/users.db).
+    // nullptr → PostgresUserRepository from USERS_DATABASE_URL.
     // Call loadDotEnv first for production.
     explicit WebSocketServer(std::unique_ptr<IUserRepository> usersRepo = nullptr);
     ~WebSocketServer();

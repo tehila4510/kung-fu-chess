@@ -1,6 +1,6 @@
 #include "server/WebSocketServer.h"
 
-#include "auth/SqliteUserRepository.h"
+#include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
 #include "server/MatchQueue.h"
 #include "util/Env.h"
@@ -9,25 +9,28 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace {
 
-const char* clientStateLabel(ClientState state) {
-    switch (state) {
-        case ClientState::PendingAuth:
-            return "PendingAuth";
-        case ClientState::Authenticated:
-            return "Authenticated";
-        case ClientState::Queued:
-            return "Queued";
-        case ClientState::WaitingInRoom:
-            return "WaitingInRoom";
-        case ClientState::Seated:
-            return "Seated";
-        case ClientState::Viewer:
-            return "Viewer";
+struct ClientStateHash {
+    std::size_t operator()(ClientState state) const noexcept {
+        return static_cast<std::size_t>(state);
     }
-    return "?";
+};
+
+const std::unordered_map<ClientState, const char*, ClientStateHash> kClientStateLabels = {
+    {ClientState::PendingAuth, "PendingAuth"},
+    {ClientState::Authenticated, "Authenticated"},
+    {ClientState::Queued, "Queued"},
+    {ClientState::WaitingInRoom, "WaitingInRoom"},
+    {ClientState::Seated, "Seated"},
+    {ClientState::Viewer, "Viewer"},
+};
+
+const char* clientStateLabel(ClientState state) {
+    const auto it = kClientStateLabels.find(state);
+    return it != kClientStateLabels.end() ? it->second : "?";
 }
 
 std::string truncateCommand(const std::string& line) {
@@ -46,8 +49,7 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
       logger_(envOr("SERVER_LOG_PATH", "logs/server.log")),
       usersRepo_(usersRepo
                      ? std::move(usersRepo)
-                     : std::make_unique<SqliteUserRepository>(
-                           envOr("USERS_DB_PATH", "data/users.db"))),
+                     : std::make_unique<PostgresUserRepository>(usersDatabaseUrl())),
       users_(*usersRepo_, &logger_),
       auth_(users_),
       registry_(),

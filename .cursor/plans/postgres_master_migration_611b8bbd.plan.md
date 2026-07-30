@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: switch-root
     content: WebSocketServer composition root owns Postgres; smoke AUTH/ELO
-    status: pending
+    status: completed
   - id: remove-sqlite
     content: Drop amalgamation from CMake/build.bat; update README + agent docs
     status: pending
