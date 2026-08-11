@@ -8,15 +8,8 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace {
-
-struct RedisUrl {
-    std::string host = "127.0.0.1";
-    int port = 6379;
-};
-
-RedisUrl parseRedisUrl(const std::string& url) {
-    RedisUrl out;
+RedisEndpoint parseRedisEndpoint(const std::string& url) {
+    RedisEndpoint out;
     std::string rest = url;
     if (rest.rfind("redis://", 0) == 0) {
         rest = rest.substr(8);
@@ -52,10 +45,8 @@ RedisUrl parseRedisUrl(const std::string& url) {
     return out;
 }
 
-}  // namespace
-
 RedisClient::RedisClient(const std::string& url) {
-    const RedisUrl parsed = parseRedisUrl(url);
+    const RedisEndpoint parsed = parseRedisEndpoint(url);
     redisContext* raw = redisConnect(parsed.host.c_str(), parsed.port);
     ctx_ = raw;
     if (raw == nullptr || raw->err != 0) {
@@ -306,4 +297,21 @@ std::size_t RedisClient::zcard(const std::string& key) const {
     const std::size_t n = static_cast<std::size_t>(reply->integer);
     freeReplyObject(reply);
     return n;
+}
+
+std::int64_t RedisClient::publish(const std::string& channel,
+                                  const std::string& message) {
+    if (channel.empty()) {
+        throw std::invalid_argument("PUBLISH requires non-empty channel");
+    }
+    redisReply* reply = static_cast<redisReply*>(command(
+        "PUBLISH %s %s", channel.c_str(), message.c_str()));
+    throwIfBad(reply, "PUBLISH");
+    if (reply->type != REDIS_REPLY_INTEGER) {
+        freeReplyObject(reply);
+        throw std::runtime_error("PUBLISH: unexpected reply type");
+    }
+    const std::int64_t receivers = static_cast<std::int64_t>(reply->integer);
+    freeReplyObject(reply);
+    return receivers;
 }

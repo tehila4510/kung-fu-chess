@@ -9,8 +9,8 @@ todos:
     content: "IMPLEMENT sub-step 1: SERVER_ROLE + docs scaffolding"
     status: completed
   - id: impl-sub2-redis-pubsub-api
-    content: "IMPLEMENT later: RedisClient PUBLISH/SUBSCRIBE helpers"
-    status: in_progress
+    content: "IMPLEMENT sub-step 2: RedisClient PUBLISH/SUBSCRIBE helpers"
+    status: completed
   - id: impl-sub3-userid-seats
     content: "IMPLEMENT later (atomic): MatchRoom/RoomManager userId targets + monolith hdl adapter"
     status: pending

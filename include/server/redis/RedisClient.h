@@ -6,7 +6,16 @@
 #include <string>
 #include <vector>
 
+struct RedisEndpoint {
+    std::string host = "127.0.0.1";
+    int port = 6379;
+};
+
+// Host+port from REDIS_URL-style URI (shared by RedisClient / RedisSubscriber).
+RedisEndpoint parseRedisEndpoint(const std::string& url);
+
 // Thin synchronous hiredis wrapper. Connects from REDIS_URL-style URI.
+// Pub/Sub SUBSCRIBE must use RedisSubscriber (dedicated connection).
 class RedisClient {
     mutable void* ctx_ = nullptr;  // redisContext*
 
@@ -38,6 +47,8 @@ public:
     std::optional<double> zscore(const std::string& key,
                                  const std::string& member) const;
     std::size_t zcard(const std::string& key) const;
+    // PUBLISH channel message. Returns receiver count from Redis.
+    std::int64_t publish(const std::string& channel, const std::string& message);
     // PING; throws on failure.
     void ping() const;
 };
