@@ -23,6 +23,7 @@
 #include "server/redis/ISessionTicketStore.h"
 #include "server/redis/RedisClient.h"
 #include "server/redis/SessionTicketService.h"
+#include "util/Env.h"
 #include "util/Logger.h"
 
 #include <asio.hpp>
@@ -43,6 +44,7 @@ class WebSocketServer {
 
     std::uint16_t port_;
     int tickMs_;
+    ServerRole role_;
     Logger logger_;
     WsServer server_;
     std::unique_ptr<IUserRepository> usersRepo_;

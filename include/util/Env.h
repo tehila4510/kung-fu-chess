@@ -25,4 +25,12 @@ std::string redisUrl();
 // CONTAINER_ID env if set; otherwise a generated UUID-like string (process-local).
 std::string containerId();
 
+// Step 3 process role. SERVER_ROLE=monolith|edge|auth (default monolith).
+// Invalid values throw std::invalid_argument. Until the Edge/Auth split is wired,
+// edge/auth still run the monolith code path (logged at server start).
+enum class ServerRole { Monolith, Edge, Auth };
+
+ServerRole serverRole();
+const char* toString(ServerRole role);
+
 #endif

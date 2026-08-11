@@ -6,7 +6,9 @@
 #include <limits>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 #ifdef _WIN32
 #include <stdlib.h>
@@ -145,4 +147,31 @@ std::string containerId() {
         return id;
     }();
     return generated;
+}
+
+const char* toString(ServerRole role) {
+    switch (role) {
+        case ServerRole::Monolith:
+            return "monolith";
+        case ServerRole::Edge:
+            return "edge";
+        case ServerRole::Auth:
+            return "auth";
+    }
+    return "?";
+}
+
+ServerRole serverRole() {
+    const std::string raw = envOr("SERVER_ROLE", "monolith");
+    static const std::unordered_map<std::string, ServerRole> byName = {
+        {"monolith", ServerRole::Monolith},
+        {"edge", ServerRole::Edge},
+        {"auth", ServerRole::Auth},
+    };
+    const auto it = byName.find(raw);
+    if (it == byName.end()) {
+        throw std::invalid_argument(
+            "SERVER_ROLE must be monolith, edge, or auth (got \"" + raw + "\")");
+    }
+    return it->second;
 }

@@ -81,6 +81,8 @@
 
 **Redis Pub/Sub מול NATS:** Redis Pub/Sub הוא fire-and-forget בלי persistence — וזה מספיק כאן, כי state המשחק ממילא אפמרי ומבוסס tick (הודעה שאבדה מתוקנת ב-snapshot הבא). NATS JetStream נותן persistence אך זו תוספת מורכבות מיותרת למשחק שמתעדכן כל 50ms ממילא.
 
+**Step 3 MVP — אובדן פקודת מהלך ב-Pub/Sub (החלטה נעולה, לא oversight):** fire-and-forget חל גם על כיוון Edge → Authoritative (`room:{roomId}`). אם פקודת מהלך (seated move) מתפרסמת בזמן שה-Authoritative לא מאזין (ירידה רגעית / race לפני `SUBSCRIBE`), ההודעה נעלמת בשקט — בלי ack, בלי retry, בלי resync. זה **שונה** משידורי state ב-`room:{roomId}:updates`, ששם tick של 50ms מרענן state ישן באופן טבעי. מהלך שנפל אינו self-healing באותו אופן: השחקן לא מקבל שגיאה, רק "תקיעה" לכאורה. מקבלים את הסיכון הזה במכוון ל-MVP של Step 3. אם אובדן מהלכים יהפוך לבעיה נצפית, הדבר **הראשון** להעריך הוא Redis Streams (אותה תלות Redis; consumer-group עם ack/replay) — ורק אחר כך לשקול NATS JetStream (תשתית חדשה).
+
 **עלות latency:** hop נוסף דרך Redis Pub/Sub הוא טיפוסית 1-3ms — זניח מול tick של 50ms.
 
 **התאמה לקוד הקיים:** ה-`IFrameStateSource`/`IBoardInput` בצד קליינט נשארים ללא שינוי — הקליינט לא יודע ואין לו צורך לדעת שקיים relay. כל השינוי בצד שרת, וטבעי כהמשך לפירוק שכבר בוצע מ-God Object ל-`ConnectionRegistry`/`RoomManager`/`MatchCoordinator` נפרדים: כעת ה-`ConnectionRegistry` בעצם הופך לשכבת ה-Edge, וה-`RoomManager`/`MatchCoordinator` לשכבת ה-Authoritative.
@@ -256,7 +258,7 @@ Redis משמש אצלנו לארבעה תפקידים קריטיים (Pub/Sub re
 
 1. PostgreSQL Master יחיד (מחליף SQLite) — שינוי הכי פשוט עם התועלת המיידית ביותר.
 2. Redis לרישום `userId -> edge_container` ו-`roomId -> authoritative_container`, כולל הפרדה לוגית Matchmaking/Allocation ואימות גישה לחדר דרך session ticket (סעיף 2).
-3. הפרדת Edge (מחזיק חיבורים) מ-Authoritative (מחזיק state), עם Pub/Sub ביניהם (סעיף 2).
+3. הפרדת Edge (מחזיק חיבורים) מ-Authoritative (מחזיק state), עם Pub/Sub ביניהם (סעיף 2) — כולל החלטת MVP הנעולה על אובדן פקודת מהלך ב-fire-and-forget (סעיף 2, פסקת Step 3 MVP). **מצב קוד נוכחי (scaffolding):** בינארי אחד עם `SERVER_ROLE=monolith|edge|auth` (ברירת מחדל `monolith` ל-CI/`server-test`); edge/auth עדיין רצים כ-monolith עד ש-Pub/Sub relay יחובר. יעד MVP: Authoritative אחד + N Edges (sharding לכמה Authoritative נדחה).
 4. K8s/K3s עם autoscaling policy (כלל ה-70%).
 5. Thread pool על io_context משותף + strand per room (סעיף 5) — ניצול מלא של הליבות בכל container, בלי mutex בלוגיקת המשחק.
 6. Observability — סגירת פערי לוג קיימים, חשיפת metrics, health endpoint בסיסי (סעיף 6.6), ולאחר מכן heartbeat + TTL (כולל fencing tokens נגד split-brain) על מיפויי Redis (userId->edge, room owner) — self-healing בלי cleanup יזום, ומדיניות Void Match לקריסת authoritative (סעיף 6.1-6.3).

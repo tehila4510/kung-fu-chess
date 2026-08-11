@@ -92,6 +92,7 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
                                  std::unique_ptr<IRoutingStore> routingStore)
     : port_(envOrUint16("WS_PORT", 9002)),
       tickMs_(envOrInt("SERVER_TICK_MS", 50)),
+      role_(serverRole()),
       logger_(envOr("SERVER_LOG_PATH", "logs/server.log")),
       usersRepo_(usersRepo
                      ? std::move(usersRepo)
@@ -581,8 +582,16 @@ int WebSocketServer::run() {
 
         {
             std::ostringstream oss;
-            oss << "Kung Fu Chess WebSocket server listening on port " << port_;
+            oss << "Kung Fu Chess WebSocket server listening on port " << port_
+                << " SERVER_ROLE=" << toString(role_)
+                << " CONTAINER_ID=" << containerId_;
             logger_.log(LogLevel::Info, "Server", oss.str());
+        }
+        if (role_ != ServerRole::Monolith) {
+            logger_.log(
+                LogLevel::Warn, "Server",
+                "SERVER_ROLE edge/auth scaffolding only — process still runs "
+                "monolith behavior until Step 3 relay is wired");
         }
         logger_.log(LogLevel::Info, "Server",
                     "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");
