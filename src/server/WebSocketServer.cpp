@@ -2,6 +2,7 @@
 
 #include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
+#include "server/LocalRoomCommandRelay.h"
 #include "server/redis/InMemoryMatchmakingQueue.h"
 #include "server/redis/InMemoryRoutingStore.h"
 #include "server/redis/InMemorySessionTicketStore.h"
@@ -111,6 +112,8 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
       roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
                    logger_.tee("MoveLog"), envOr("SOUNDS_DIR", "assets/sounds"),
                    logger_.tee("Sound"), &logger_) {
+    seatRelay_ =
+        std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
     routingStore_->registerContainer(containerId_);
     logger_.log(LogLevel::Info, "Routing",
                 "Registered container_id=" + containerId_);
@@ -521,7 +524,15 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             return;
         }
 
-        const RoomCommandResult seated = roomManager_.handleSeatedCommand(hdl, line);
+        SeatCommandRequest seatReq;
+        seatReq.userId = client->userId;
+        seatReq.wire = line;
+        if (!client->boundRoomId.empty()) {
+            seatReq.roomId = client->boundRoomId;
+        } else if (client->matchId >= 0) {
+            seatReq.roomId = std::to_string(client->matchId);
+        }
+        const RoomCommandResult seated = seatRelay_->sendSeatCommand(seatReq);
         if (!seated.errorReason.empty()) {
             sendJson(hdl, protocol::serializeErrorJson(seated.errorReason));
             return;

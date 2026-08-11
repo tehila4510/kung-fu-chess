@@ -17,6 +17,7 @@
 #include "server/ConnectionRegistry.h"
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
+#include "server/IRoomCommandRelay.h"
 #include "server/redis/GameAllocator.h"
 #include "server/redis/IMatchmakingQueue.h"
 #include "server/redis/IRoutingStore.h"
@@ -60,6 +61,7 @@ class WebSocketServer {
     GameAllocator allocator_;
     std::string containerId_;
     RoomManager roomManager_;
+    std::unique_ptr<IRoomCommandRelay> seatRelay_;
 
     std::unique_ptr<asio::steady_timer> tickTimer_;
     bool running_ = false;

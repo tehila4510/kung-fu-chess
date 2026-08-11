@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: impl-sub4-relay-port
     content: "IMPLEMENT later (atomic): IRoomCommandRelay + LocalRelay; seated path through port"
-    status: pending
+    status: completed
   - id: impl-sub5-pubsub-seated
     content: "IMPLEMENT later: Redis Pub/Sub seated command + updates fan-out"
     status: pending

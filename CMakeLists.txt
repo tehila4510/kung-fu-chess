@@ -185,6 +185,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
+        src/server/LocalRoomCommandRelay.cpp
         src/server/MatchQueue.cpp
         src/server/MatchRoom.cpp
         src/server/GameSession.cpp
@@ -252,10 +253,12 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/ResignLeaveClientTest.cpp
         tests/RedisStep2StoresTest.cpp
         tests/RedisPubSubTest.cpp
+        tests/LocalRoomCommandRelayTest.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
+        src/server/LocalRoomCommandRelay.cpp
         src/server/MatchRoom.cpp
         src/server/MatchQueue.cpp
         src/server/GameSession.cpp

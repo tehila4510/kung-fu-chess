@@ -68,7 +68,7 @@ Server reuses the same `GameEngine` (no forked logic). `GameSession` publishes B
 
 | Scope | Source of truth | Describes |
 |-------|-----------------|-----------|
-| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Still one binary / one process by default (`SERVER_ROLE=monolith`): PostgreSQL Master auth via `IUserRepository` / `PostgresUserRepository`, single websocketpp `io_context`, `ConnectionRegistry` / `RoomManager` / `MatchCoordinator`, seated soft-disconnect + ELO on `disconnect_timeout`. Step 3 scaffolding: `SERVER_ROLE=edge\|auth\|monolith` is read and logged; edge/auth do not diverge behavior until Pub/Sub relay is wired (MVP target: 1 Authoritative + N Edges). |
+| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Still one binary / one process by default (`SERVER_ROLE=monolith`): PostgreSQL Master auth via `IUserRepository` / `PostgresUserRepository`, single websocketpp `io_context`, `ConnectionRegistry` / `RoomManager` / `MatchCoordinator`, seated soft-disconnect + ELO on `disconnect_timeout`. Step 3 scaffolding: `SERVER_ROLE=edge\|auth\|monolith` is read and logged; edge/auth do not diverge behavior until Pub/Sub relay is wired (MVP target: 1 Authoritative + N Edges). Seated moves already go through `IRoomCommandRelay` (`LocalRoomCommandRelay` in-process); Redis Pub/Sub relay is next. |
 | **High-scale target** | `Server_Design.md` | Evolution toward 100M registered / 10M concurrent — Edge vs Authoritative, Redis, PostgreSQL, K8s, strands, observability |
 
 When implementing **scaling / distributed-server** work, follow the locked-in decisions below (full rationale in `Server_Design.md`). When we **change** any of them, update `Server_Design.md` in the same change.
