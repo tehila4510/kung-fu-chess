@@ -18,6 +18,8 @@
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
 #include "server/IRoomCommandRelay.h"
+#include "server/AuthSeatCommandBridge.h"
+#include "server/EdgeRoomUpdateBridge.h"
 #include "server/redis/GameAllocator.h"
 #include "server/redis/IMatchmakingQueue.h"
 #include "server/redis/IRoutingStore.h"
@@ -62,6 +64,8 @@ class WebSocketServer {
     std::string containerId_;
     RoomManager roomManager_;
     std::unique_ptr<IRoomCommandRelay> seatRelay_;
+    std::unique_ptr<AuthSeatCommandBridge> authSeatBridge_;
+    std::unique_ptr<EdgeRoomUpdateBridge> edgeUpdateBridge_;
 
     std::unique_ptr<asio::steady_timer> tickTimer_;
     bool running_ = false;

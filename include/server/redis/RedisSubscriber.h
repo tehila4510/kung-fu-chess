@@ -24,8 +24,10 @@ public:
 
     void subscribe(const std::string& channel);
     void unsubscribe(const std::string& channel);
+    void psubscribe(const std::string& pattern);
 
     // Blocking: deliver messages until requestStop() (polls with short socket timeout).
+    // Handles both SUBSCRIBE "message" and PSUBSCRIBE "pmessage" replies.
     void run(MessageHandler handler);
 
     void requestStop();

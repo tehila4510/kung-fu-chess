@@ -103,6 +103,18 @@ void RedisSubscriber::unsubscribe(const std::string& channel) {
     freeReplyObject(reply);
 }
 
+void RedisSubscriber::psubscribe(const std::string& pattern) {
+    if (pattern.empty()) {
+        throw std::invalid_argument("PSUBSCRIBE requires non-empty pattern");
+    }
+    auto* ctx = static_cast<redisContext*>(ctx_);
+    redisReply* reply = static_cast<redisReply*>(
+        redisCommand(ctx, "PSUBSCRIBE %s", pattern.c_str()));
+    throwIfBad(reply, "PSUBSCRIBE");
+    freeReplyObject(reply);
+    stop_.store(false);
+}
+
 void RedisSubscriber::requestStop() {
     stop_.store(true);
 }
@@ -138,8 +150,9 @@ void RedisSubscriber::run(MessageHandler handler) {
             reply->element[0]->str != nullptr) {
             const std::string kind(reply->element[0]->str,
                                    static_cast<std::size_t>(reply->element[0]->len));
-            if (kind == "message" && reply->element[1] != nullptr &&
-                reply->element[2] != nullptr &&
+            // SUBSCRIBE: ["message", channel, payload]
+            if (kind == "message" && reply->elements >= 3 &&
+                reply->element[1] != nullptr && reply->element[2] != nullptr &&
                 reply->element[1]->type == REDIS_REPLY_STRING &&
                 reply->element[2]->type == REDIS_REPLY_STRING &&
                 reply->element[1]->str != nullptr &&
@@ -150,6 +163,23 @@ void RedisSubscriber::run(MessageHandler handler) {
                 const std::string payload(
                     reply->element[2]->str,
                     static_cast<std::size_t>(reply->element[2]->len));
+                freeReplyObject(reply);
+                handler(channel, payload);
+                continue;
+            }
+            // PSUBSCRIBE: ["pmessage", pattern, channel, payload]
+            if (kind == "pmessage" && reply->elements >= 4 &&
+                reply->element[2] != nullptr && reply->element[3] != nullptr &&
+                reply->element[2]->type == REDIS_REPLY_STRING &&
+                reply->element[3]->type == REDIS_REPLY_STRING &&
+                reply->element[2]->str != nullptr &&
+                reply->element[3]->str != nullptr) {
+                const std::string channel(
+                    reply->element[2]->str,
+                    static_cast<std::size_t>(reply->element[2]->len));
+                const std::string payload(
+                    reply->element[3]->str,
+                    static_cast<std::size_t>(reply->element[3]->len));
                 freeReplyObject(reply);
                 handler(channel, payload);
                 continue;

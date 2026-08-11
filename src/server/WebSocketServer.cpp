@@ -3,6 +3,7 @@
 #include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
 #include "server/LocalRoomCommandRelay.h"
+#include "server/RedisRoomCommandRelay.h"
 #include "server/redis/InMemoryMatchmakingQueue.h"
 #include "server/redis/InMemoryRoutingStore.h"
 #include "server/redis/InMemorySessionTicketStore.h"
@@ -12,6 +13,7 @@
 #include "util/Env.h"
 
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -112,8 +114,19 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
       roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
                    logger_.tee("MoveLog"), envOr("SOUNDS_DIR", "assets/sounds"),
                    logger_.tee("Sound"), &logger_) {
-    seatRelay_ =
-        std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
+    if ((role_ == ServerRole::Edge || role_ == ServerRole::Auth) && !redis_) {
+        throw std::runtime_error(
+            "SERVER_ROLE edge/auth requires REDIS_URL (hiredis)");
+    }
+
+    if (role_ == ServerRole::Edge) {
+        seatRelay_ =
+            std::make_unique<RedisRoomCommandRelay>(*redis_, containerId_);
+    } else {
+        seatRelay_ =
+            std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
+    }
+
     routingStore_->registerContainer(containerId_);
     logger_.log(LogLevel::Info, "Routing",
                 "Registered container_id=" + containerId_);
@@ -133,6 +146,14 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
 
 WebSocketServer::~WebSocketServer() {
     running_ = false;
+    if (edgeUpdateBridge_) {
+        edgeUpdateBridge_->stop();
+        edgeUpdateBridge_.reset();
+    }
+    if (authSeatBridge_) {
+        authSeatBridge_->stop();
+        authSeatBridge_.reset();
+    }
     roomManager_.clear();
     try {
         routingStore_->unregisterContainer(containerId_);
@@ -585,7 +606,18 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         sendJson(event.hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
-    sendAll(roomManager_.tickAll(tickMs_));
+    if (role_ == ServerRole::Auth && authSeatBridge_) {
+        for (const RoomMessageBatch& batch : roomManager_.tickAllGrouped(tickMs_)) {
+            authSeatBridge_->publishRoomUpdates(batch.roomId, batch.messages);
+            // Auth-colocated sockets (until control-plane split): also deliver locally.
+            sendAll(batch.messages);
+        }
+    } else if (role_ != ServerRole::Edge) {
+        sendAll(roomManager_.tickAll(tickMs_));
+    } else {
+        // Edge: no authoritative tick. PLAY-local rooms still tick until sub-step 6.
+        sendAll(roomManager_.tickAll(tickMs_));
+    }
     scheduleTick();
 }
 
@@ -598,6 +630,25 @@ int WebSocketServer::run() {
         running_ = true;
         scheduleTick();
 
+        auto postToIo = [this](std::function<void()> fn) {
+            server_.get_io_service().post(std::move(fn));
+        };
+
+        if (role_ == ServerRole::Auth && redis_) {
+            authSeatBridge_ = std::make_unique<AuthSeatCommandBridge>(
+                *redis_, redisUrl(), roomManager_, postToIo, &logger_);
+            authSeatBridge_->start();
+        }
+        if (role_ == ServerRole::Edge && redis_) {
+            edgeUpdateBridge_ = std::make_unique<EdgeRoomUpdateBridge>(
+                redisUrl(), postToIo,
+                [this](const std::vector<OutboundMessage>& messages) {
+                    sendAll(messages);
+                },
+                &logger_);
+            edgeUpdateBridge_->start();
+        }
+
         {
             std::ostringstream oss;
             oss << "Kung Fu Chess WebSocket server listening on port " << port_
@@ -605,11 +656,21 @@ int WebSocketServer::run() {
                 << " CONTAINER_ID=" << containerId_;
             logger_.log(LogLevel::Info, "Server", oss.str());
         }
-        if (role_ != ServerRole::Monolith) {
-            logger_.log(
-                LogLevel::Warn, "Server",
-                "SERVER_ROLE edge/auth scaffolding only — process still runs "
-                "monolith behavior until Step 3 relay is wired");
+        if (role_ == ServerRole::Edge) {
+            logger_.log(LogLevel::Info, "Server",
+                        "Edge: seated moves PUBLISH room:{id}; updates via "
+                        "PSUBSCRIBE room:*:updates");
+            logger_.log(LogLevel::Warn, "Server",
+                        "PLAY/waiting/rebind control-plane still local until "
+                        "sub-step 6 — Auth must own MatchRooms for cross-process "
+                        "seated play");
+        } else if (role_ == ServerRole::Auth) {
+            logger_.log(LogLevel::Info, "Server",
+                        "Auth: PSUBSCRIBE room:* seat commands; PUBLISH "
+                        "room:{id}:updates");
+            logger_.log(LogLevel::Warn, "Server",
+                        "Control-plane (PLAY/waiting) still on this process until "
+                        "sub-step 6");
         }
         logger_.log(LogLevel::Info, "Server",
                     "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");

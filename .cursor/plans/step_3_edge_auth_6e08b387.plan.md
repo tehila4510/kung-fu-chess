@@ -18,8 +18,8 @@ todos:
     content: "IMPLEMENT later (atomic): IRoomCommandRelay + LocalRelay; seated path through port"
     status: completed
   - id: impl-sub5-pubsub-seated
-    content: "IMPLEMENT later: Redis Pub/Sub seated command + updates fan-out"
-    status: pending
+    content: "IMPLEMENT: Redis Pub/Sub seated command + updates fan-out"
+    status: completed
   - id: impl-sub6-control-plane
     content: "IMPLEMENT later (atomic): PLAY/waiting/rebind/disconnect via auth/edge inboxes"
     status: pending

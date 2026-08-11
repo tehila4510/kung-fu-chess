@@ -34,6 +34,12 @@ struct RoomCommandResult {
     std::string errorReason;
 };
 
+// Per-room outbound batch (Auth publishes room:{id}:updates).
+struct RoomMessageBatch {
+    std::string roomId;
+    std::vector<OutboundMessage> messages;
+};
+
 struct SoftDisconnectOutcome {
     enum class Kind { SoftMarked, DoubleDisconnect, NotFound, AlreadyOver };
     Kind kind = Kind::NotFound;
@@ -132,7 +138,12 @@ public:
                             int rating, std::int64_t userId);
     RoomCommandResult handleSeatedCommand(ConnectionHdl hdl,
                                           const std::string& line);
+    // Auth / Pub/Sub path: seat identity is userId (no ConnectionHdl).
+    RoomCommandResult handleSeatedCommandByUserId(const std::string& roomId,
+                                                  std::int64_t userId,
+                                                  const std::string& line);
     std::vector<OutboundMessage> tickAll(int ms);
+    std::vector<RoomMessageBatch> tickAllGrouped(int ms);
     void clear();
 };
 

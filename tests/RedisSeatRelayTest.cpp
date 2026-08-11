@@ -1,0 +1,173 @@
+#include "doctest.h"
+
+#include "FakeUserRepository.h"
+#include "auth/UserService.h"
+#include "server/AuthSeatCommandBridge.h"
+#include "server/ConnectionRegistry.h"
+#include "server/EdgeRoomUpdateBridge.h"
+#include "server/RedisRoomCommandRelay.h"
+#include "server/RoomManager.h"
+#include "server/redis/GameAllocator.h"
+#include "server/redis/InMemoryRoutingStore.h"
+#include "server/redis/InMemorySessionTicketStore.h"
+#include "server/redis/RedisClient.h"
+#include "server/redis/RoomPubSubChannels.h"
+#include "server/redis/RoomPubSubEnvelopes.h"
+#include "server/redis/SessionTicketService.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+const char* redisTestUrl() {
+    const char* url = std::getenv("KFC_REDIS_TEST_URL");
+    if (url != nullptr && url[0] != '\0') {
+        return url;
+    }
+    return nullptr;
+}
+
+ConnectionHdl makeHdl(std::shared_ptr<void>& alive) {
+    alive = std::make_shared<int>(0);
+    return alive;
+}
+
+}  // namespace
+
+TEST_CASE("Room Pub/Sub channel helpers") {
+    CHECK(roomCommandChannel("42") == "room:42");
+    CHECK(roomUpdatesChannel("42") == "room:42:updates");
+    CHECK(isRoomUpdatesChannel("room:42:updates"));
+    CHECK_FALSE(isRoomUpdatesChannel("room:42"));
+    CHECK(parseRoomIdFromCommandChannel("room:7").value() == "7");
+    CHECK_FALSE(parseRoomIdFromCommandChannel("room:7:updates").has_value());
+    CHECK(parseRoomIdFromUpdatesChannel("room:7:updates").value() == "7");
+}
+
+TEST_CASE("Seat command + room updates envelope round-trip") {
+    SeatCommandEnvelope cmd;
+    cmd.roomId = "3";
+    cmd.userId = 9;
+    cmd.edgeId = "edge-a";
+    cmd.wire = "STATE";
+    const auto parsedCmd =
+        parseSeatCommandEnvelope(serializeSeatCommandEnvelope(cmd));
+    REQUIRE(parsedCmd.has_value());
+    CHECK(parsedCmd->roomId == "3");
+    CHECK(parsedCmd->userId == 9);
+    CHECK(parsedCmd->edgeId == "edge-a");
+    CHECK(parsedCmd->wire == "STATE");
+
+    RoomUpdatesEnvelope updates;
+    updates.roomId = "3";
+    updates.payloads.push_back(OutboundMessage{9, "{\"type\":\"state\"}"});
+    const auto parsedUp =
+        parseRoomUpdatesEnvelope(serializeRoomUpdatesEnvelope(updates));
+    REQUIRE(parsedUp.has_value());
+    CHECK(parsedUp->roomId == "3");
+    REQUIRE(parsedUp->payloads.size() == 1);
+    CHECK(parsedUp->payloads[0].userId == 9);
+    CHECK(parsedUp->payloads[0].payload == "{\"type\":\"state\"}");
+}
+
+TEST_CASE("Redis seated command → Auth → updates fan-out (gated)") {
+    const char* url = redisTestUrl();
+    if (url == nullptr) {
+        MESSAGE("skipped: set KFC_REDIS_TEST_URL to run Redis seat-relay IT");
+        return;
+    }
+
+    FakeUserRepository repo;
+    UserService users(repo);
+    ConnectionRegistry registry;
+    std::ostringstream moveLog;
+    std::ostringstream soundOut;
+    InMemorySessionTicketStore ticketStore;
+    SessionTicketService tickets("test-session-ticket-secret", ticketStore);
+    InMemoryRoutingStore routing;
+    GameAllocator allocator(routing);
+    routing.registerContainer("auth-test");
+    RoomManager rooms(registry, users, tickets, routing, allocator, moveLog,
+                      "assets/sounds", soundOut);
+
+    std::shared_ptr<void> aliveW;
+    std::shared_ptr<void> aliveB;
+    ConnectionHdl white = makeHdl(aliveW);
+    ConnectionHdl black = makeHdl(aliveB);
+    registry.registerConnection(white);
+    registry.registerConnection(black);
+    registry.setAuthenticated(white, "alice", 1500, 101);
+    registry.setAuthenticated(black, "bob", 1500, 202);
+    const auto welcome = rooms.createMatch(white, black, false);
+    REQUIRE_FALSE(welcome.empty());
+
+    const ClientConn* whiteClient = registry.getClient(white);
+    REQUIRE(whiteClient != nullptr);
+    REQUIRE(whiteClient->matchId >= 0);
+    const std::string roomId = std::to_string(whiteClient->matchId);
+    registry.setRoomBound(white, roomId);
+    registry.setRoomBound(black, roomId);
+
+    RedisClient publisher(url);
+
+    std::mutex mu;
+    std::condition_variable cv;
+    bool gotUpdate = false;
+    std::vector<OutboundMessage> delivered;
+
+    AuthSeatCommandBridge auth(
+        publisher, url, rooms,
+        [](std::function<void()> fn) { fn(); }, nullptr);
+    auth.start();
+
+    EdgeRoomUpdateBridge edge(
+        url, [](std::function<void()> fn) { fn(); },
+        [&](const std::vector<OutboundMessage>& messages) {
+            {
+                std::lock_guard<std::mutex> lock(mu);
+                delivered = messages;
+                gotUpdate = true;
+            }
+            cv.notify_one();
+        },
+        nullptr);
+    edge.start();
+
+    // Give PSUBSCRIBE a moment to register.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    RedisRoomCommandRelay relay(publisher, "edge-test");
+    SeatCommandRequest req;
+    req.roomId = roomId;
+    req.userId = 101;
+    req.wire = "STATE";
+    const RoomCommandResult published = relay.sendSeatCommand(req);
+    CHECK(published.errorReason.empty());
+    CHECK(published.messages.empty());
+
+    {
+        std::unique_lock<std::mutex> lock(mu);
+        REQUIRE(cv.wait_for(lock, std::chrono::seconds(3),
+                            [&] { return gotUpdate; }));
+    }
+    CHECK_FALSE(delivered.empty());
+    bool sawWhite = false;
+    for (const OutboundMessage& msg : delivered) {
+        if (msg.userId == 101 && !msg.payload.empty()) {
+            sawWhite = true;
+        }
+    }
+    CHECK(sawWhite);
+
+    edge.stop();
+    auth.stop();
+}

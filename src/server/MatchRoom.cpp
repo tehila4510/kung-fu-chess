@@ -101,6 +101,19 @@ std::int64_t MatchRoom::blackUserId() const {
     return blackUserId_;
 }
 
+std::optional<char> MatchRoom::colorForUserId(std::int64_t userId) const {
+    if (userId <= 0) {
+        return std::nullopt;
+    }
+    if (whiteUserId_ == userId) {
+        return 'W';
+    }
+    if (blackUserId_ == userId) {
+        return 'B';
+    }
+    return std::nullopt;
+}
+
 int MatchRoom::whiteRating() const {
     return whiteRating_;
 }

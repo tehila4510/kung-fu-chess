@@ -26,8 +26,9 @@ std::string redisUrl();
 std::string containerId();
 
 // Step 3 process role. SERVER_ROLE=monolith|edge|auth (default monolith).
-// Invalid values throw std::invalid_argument. Until the Edge/Auth split is wired,
-// edge/auth still run the monolith code path (logged at server start).
+// Invalid values throw std::invalid_argument.
+// edge|auth require REDIS_URL; seated moves use Redis Pub/Sub (monolith keeps
+// LocalRoomCommandRelay). PLAY/waiting control-plane stays local until sub-step 6.
 enum class ServerRole { Monolith, Edge, Auth };
 
 ServerRole serverRole();

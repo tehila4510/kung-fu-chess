@@ -87,6 +87,8 @@ public:
     const std::string& blackUser() const;
     std::int64_t whiteUserId() const;
     std::int64_t blackUserId() const;
+    // 'W' / 'B' if userId holds that seat; nullopt otherwise.
+    std::optional<char> colorForUserId(std::int64_t userId) const;
     int whiteRating() const;
     int blackRating() const;
 

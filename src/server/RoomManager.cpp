@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <iostream>
+#include <iterator>
 #include <random>
 #include <sstream>
 #include <vector>
@@ -768,21 +769,49 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
         return result;
     }
 
-    auto roomIt = rooms_.find(client->matchId);
+    return handleSeatedCommandByUserId(std::to_string(client->matchId),
+                                       client->userId, line);
+}
+
+RoomCommandResult RoomManager::handleSeatedCommandByUserId(
+    const std::string& roomId, std::int64_t userId, const std::string& line) {
+    RoomCommandResult result;
+    if (userId <= 0 || roomId.empty()) {
+        result.errorReason = "not_seated";
+        return result;
+    }
+
+    int matchId = 0;
+    try {
+        matchId = std::stoi(roomId);
+    } catch (...) {
+        result.errorReason = "match_gone";
+        return result;
+    }
+    if (matchId <= 0 || std::to_string(matchId) != roomId) {
+        result.errorReason = "match_gone";
+        return result;
+    }
+
+    auto roomIt = rooms_.find(matchId);
     if (roomIt == rooms_.end()) {
         result.errorReason = "match_gone";
         return result;
     }
 
     MatchRoom& room = *roomIt->second;
+    const auto color = room.colorForUserId(userId);
+    if (!color.has_value()) {
+        result.errorReason = "not_seated";
+        return result;
+    }
     if (room.hasSeatAwaitingReconnect()) {
         result.errorReason = "awaiting_reconnect";
         return result;
     }
 
-    const int matchId = client->matchId;
     const SessionResult sessionResult =
-        room.session().handleCommand(client->color, line);
+        room.session().handleCommand(*color, line);
     const std::string status = sessionResult.accepted ? "ok" : "rejected";
     appendBroadcast(
         room,
@@ -799,12 +828,24 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
 
 std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
     std::vector<OutboundMessage> out;
+    for (RoomMessageBatch& batch : tickAllGrouped(ms)) {
+        out.insert(out.end(),
+                   std::make_move_iterator(batch.messages.begin()),
+                   std::make_move_iterator(batch.messages.end()));
+    }
+    return out;
+}
+
+std::vector<RoomMessageBatch> RoomManager::tickAllGrouped(int ms) {
+    std::vector<RoomMessageBatch> batches;
     const TimePoint now = std::chrono::steady_clock::now();
     std::vector<int> roomsToErase;
 
     for (auto& entry : rooms_) {
         MatchRoom& room = *entry.second;
         const int matchId = entry.first;
+        RoomMessageBatch batch;
+        batch.roomId = std::to_string(matchId);
 
         if (room.hasSeatAwaitingReconnect()) {
             if (room.reconnectDeadlineExpired(now)) {
@@ -816,17 +857,20 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
                         room,
                         serializeMatchState(room, events, "ok",
                                             "disconnect_timeout"),
-                        out);
+                        batch.messages);
                     clearConnectedSeats(room);
                 }
                 roomsToErase.push_back(matchId);
+                if (!batch.messages.empty()) {
+                    batches.push_back(std::move(batch));
+                }
                 continue;
             }
 
             int seconds = 0;
             if (room.takeCountdownAnnouncement(now, seconds) &&
                 room.hasRemainingConnected()) {
-                out.push_back(toUserId(
+                batch.messages.push_back(toUserId(
                     room.remainingConnectedUserId(),
                     protocol::serializeOpponentDisconnectedJson(seconds)));
             }
@@ -846,13 +890,16 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
             appendBroadcast(
                 room,
                 serializeMatchState(room, sessionResult.events, "ok", "tick"),
-                out);
+                batch.messages);
         }
 
         // Normal win (both seats connected) or game-over during soft-disconnect.
         // Defer erase until after the loop so we do not invalidate rooms_ iterators.
         if (nowOver && (!room.hasSeatAwaitingReconnect() || !wasOver)) {
             roomsToErase.push_back(matchId);
+        }
+        if (!batch.messages.empty()) {
+            batches.push_back(std::move(batch));
         }
     }
 
@@ -861,9 +908,14 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
         if (roomIt == rooms_.end()) {
             continue;
         }
-        finishEndedMatch(*roomIt->second, matchId, &out);
+        RoomMessageBatch batch;
+        batch.roomId = std::to_string(matchId);
+        finishEndedMatch(*roomIt->second, matchId, &batch.messages);
+        if (!batch.messages.empty()) {
+            batches.push_back(std::move(batch));
+        }
     }
-    return out;
+    return batches;
 }
 
 void RoomManager::clear() {
