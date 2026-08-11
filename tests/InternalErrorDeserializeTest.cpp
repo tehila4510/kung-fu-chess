@@ -124,6 +124,21 @@ TEST_CASE("RemoteStateSource caches seat labels from welcome") {
     CHECK(source.blackRating() == 0);
 }
 
+TEST_CASE("RemoteStateSource room_bound updates status") {
+    client::InboundMessageQueue queue;
+    client::RemoteStateSource source(queue);
+    source.setIdentity("alice", 1200);
+
+    queue.push(protocol::serializeWelcomeJson('W', "alice", 1200, "bob", 1300, "3",
+                                              42, "42.3.9.nonce.mac"));
+    source.advance(0);
+    CHECK(source.phase() == client::MatchPhase::Seated);
+
+    queue.push(protocol::serializeRoomBoundJson("3"));
+    source.advance(0);
+    CHECK(source.statusLine().find("Room bound") != std::string::npos);
+}
+
 TEST_CASE("RemoteStateSource pending internal_error flag") {
     client::InboundMessageQueue queue;
     client::RemoteStateSource source(queue);

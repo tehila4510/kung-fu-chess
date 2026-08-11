@@ -18,8 +18,9 @@
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
 #include "server/redis/GameAllocator.h"
+#include "server/redis/IMatchmakingQueue.h"
 #include "server/redis/IRoutingStore.h"
-#include "server/redis/InMemorySessionTicketStore.h"
+#include "server/redis/ISessionTicketStore.h"
 #include "server/redis/RedisClient.h"
 #include "server/redis/SessionTicketService.h"
 #include "util/Logger.h"
@@ -48,11 +49,12 @@ class WebSocketServer {
     UserService users_;
     AuthController auth_;
     ConnectionRegistry registry_;
-    MatchCoordinator matchCoordinator_;
-    InMemorySessionTicketStore ticketStore_;
-    SessionTicketService tickets_;
     std::unique_ptr<RedisClient> redis_;
     std::unique_ptr<IRoutingStore> routingStore_;
+    std::unique_ptr<ISessionTicketStore> ticketStore_;
+    SessionTicketService tickets_;
+    std::unique_ptr<IMatchmakingQueue> matchmakingQueue_;
+    MatchCoordinator matchCoordinator_;
     GameAllocator allocator_;
     std::string containerId_;
     RoomManager roomManager_;

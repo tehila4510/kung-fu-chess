@@ -191,9 +191,12 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
         src/server/redis/InMemoryRoutingStore.cpp
+        src/server/redis/InMemoryMatchmakingQueue.cpp
         src/server/redis/GameAllocator.cpp
         src/server/redis/RedisClient.cpp
         src/server/redis/RedisRoutingStore.cpp
+        src/server/redis/RedisSessionTicketStore.cpp
+        src/server/redis/RedisMatchmakingQueue.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp
@@ -246,6 +249,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/WebSocketServerSafetyNetTest.cpp
         tests/InternalErrorDeserializeTest.cpp
         tests/ResignLeaveClientTest.cpp
+        tests/RedisStep2StoresTest.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
@@ -256,9 +260,12 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
         src/server/redis/InMemoryRoutingStore.cpp
+        src/server/redis/InMemoryMatchmakingQueue.cpp
         src/server/redis/GameAllocator.cpp
         src/server/redis/RedisClient.cpp
         src/server/redis/RedisRoutingStore.cpp
+        src/server/redis/RedisSessionTicketStore.cpp
+        src/server/redis/RedisMatchmakingQueue.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp

@@ -132,8 +132,10 @@ container מקבל הקצאת CPU מ-K8s (לרוב כמה vCPU, לא אחת). **
 **מקרה גבול — מפת החדרים של `RoomManager` עצמו.**
 המפה הפנימית שמחזיקה את כל החדרים הפעילים (`rooms_`) היא state **משותף** שנגיש מכמה threads (יצירת חדר חדש, מחיקת חדר שהסתיים) — זה **שונה** מהלוגיקה בתוך חדר בודד, וכן דורש הגנה. שלוש אפשרויות סבירות: `mutex` צר וזול סביב הכנסה/הוצאה בלבד (לא סביב לוגיקת המשחק), מבנה נתונים concurrent (כמו `concurrent_hash_map`), או strand ייעודי ל-`RoomManager` עצמו (נפרד מה-strands של החדרים הבודדים).
 
-**רמה 4 — פעולות חוסמות (bcrypt, DB) — thread pool נפרד לגמרי.**
-`bcrypt` hashing ושאילתות DB הן CPU/IO-heavy, ו**אסור** שירוצו על אחד מה-worker threads של ה-io_context — אחרת הן יחסמו עיבוד של חדרים אחרים באותו רגע. אלה רצות על thread pool קטן וייעודי (למשל 4-8 threads), מנותק לגמרי מה-io_context, שמחזיר תוצאה חזרה ל-strand הרלוונטי (של החדר או ה-session) דרך callback אסינכרוני כשמסיים.
+**רמה 4 — פעולות חוסמות (bcrypt, DB, hiredis) — thread pool נפרד לגמרי (Step 5).**
+`bcrypt` hashing, שאילתות DB, וקריאות hiredis חוסמות הן CPU/IO-heavy, ו**אסור** (ביעד הסופי) שירוצו על אחד מה-worker threads של ה-io_context — אחרת הן יחסמו עיבוד של חדרים אחרים באותו רגע. אלה רצות על thread pool קטן וייעודי (למשל 4-8 threads / `BlockingWorkQueue`), מנותק לגמרי מה-io_context, שמחזיר תוצאה חזרה ל-strand הרלוונטי דרך Asio completion posting.
+
+**החלטת Step 2 (נוכחי):** עד Step 5, כל חנויות ה-Redis של Step 2 (`RedisRoutingStore`, `RedisSessionTicketStore`, `RedisMatchmakingQueue`) נשארות **synchronous hiredis על ה-calling thread** — אותו דפוס כמו `RedisClient` היום. אין להעביר אותן ל-`BlockingWorkQueue` באמצע Step 2.
 
 **רמה 5 — תקשורת בין containers (Redis Pub/Sub, סעיף 2).**
 גם ה-I/O מול Redis הוא אסינכרוני על אותו io_context (לא thread נפרד). כשמתקבלת הודעת Pub/Sub על עדכון בחדר מסוים, ה-handler שמטפל בה מ-`post`-ת את העיבוד לתוך ה-strand של אותו חדר ספציפי — לא מעבד ישירות על thread הרשת שקיבל את ההודעה — כדי לשמור על אותה הבטחת סריאליות שכבר קיימת ברמה 3.

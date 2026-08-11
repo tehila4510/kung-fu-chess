@@ -1,10 +1,37 @@
 #include "server/MatchCoordinator.h"
 
-MatchCoordinator::MatchCoordinator(ConnectionRegistry& registry)
-    : registry_(registry) {}
+MatchCoordinator::MatchCoordinator(ConnectionRegistry& registry,
+                                   IMatchmakingQueue& queue)
+    : registry_(registry), queue_(queue) {}
 
-void MatchCoordinator::removeFromQueue(MatchQueue::PlayerId id) {
-    queue_.remove(id);
+bool MatchCoordinator::isMatchable(IMatchmakingQueue::UserId userId) const {
+    const auto hdl = registry_.hdlForUserId(userId);
+    if (!hdl) {
+        return false;
+    }
+    const ClientConn* client = registry_.getClient(*hdl);
+    if (client == nullptr) {
+        return false;
+    }
+    return client->state == ClientState::Queued;
+}
+
+void MatchCoordinator::reenqueueIfQueued(IMatchmakingQueue::UserId userId) {
+    const auto hdl = registry_.hdlForUserId(userId);
+    if (!hdl) {
+        return;
+    }
+    const ClientConn* client = registry_.getClient(*hdl);
+    if (client == nullptr || client->state != ClientState::Queued) {
+        return;
+    }
+    queue_.enqueue(userId, client->rating, std::chrono::steady_clock::now());
+}
+
+void MatchCoordinator::removeFromQueue(IMatchmakingQueue::UserId userId) {
+    if (userId > 0) {
+        queue_.remove(userId);
+    }
 }
 
 MatchPlayResult MatchCoordinator::play(ConnectionHdl hdl) {
@@ -30,21 +57,45 @@ MatchPlayResult MatchCoordinator::play(ConnectionHdl hdl) {
         result.rejectReason = "not_authenticated";
         return result;
     }
+    if (client->userId <= 0) {
+        result.kind = MatchPlayResult::Kind::Rejected;
+        result.rejectReason = "not_authenticated";
+        return result;
+    }
 
-    const MatchQueue::PlayerId playerId = client->playerId;
+    const IMatchmakingQueue::UserId userId = client->userId;
     const int rating = client->rating;
     registry_.setQueued(hdl);
-    queue_.enqueue(playerId, rating, std::chrono::steady_clock::now());
+    queue_.enqueue(userId, rating, std::chrono::steady_clock::now());
 
-    const auto matched = queue_.tryMatch(playerId);
+    const auto matched = queue_.tryMatch(userId);
     if (!matched) {
         result.kind = MatchPlayResult::Kind::Searching;
         return result;
     }
 
-    const auto whiteHdl = registry_.hdlForPlayer(matched->white);
-    const auto blackHdl = registry_.hdlForPlayer(matched->black);
+    const bool whiteOk = isMatchable(matched->white);
+    const bool blackOk = isMatchable(matched->black);
+    if (!whiteOk || !blackOk) {
+        if (whiteOk) {
+            reenqueueIfQueued(matched->white);
+        }
+        if (blackOk) {
+            reenqueueIfQueued(matched->black);
+        }
+        result.kind = MatchPlayResult::Kind::Searching;
+        return result;
+    }
+
+    const auto whiteHdl = registry_.hdlForUserId(matched->white);
+    const auto blackHdl = registry_.hdlForUserId(matched->black);
     if (!whiteHdl || !blackHdl) {
+        if (whiteHdl) {
+            reenqueueIfQueued(matched->white);
+        }
+        if (blackHdl) {
+            reenqueueIfQueued(matched->black);
+        }
         result.kind = MatchPlayResult::Kind::Searching;
         return result;
     }
@@ -56,11 +107,11 @@ MatchPlayResult MatchCoordinator::play(ConnectionHdl hdl) {
 }
 
 std::vector<MatchExpireEvent> MatchCoordinator::expire(
-    MatchQueue::TimePoint now) {
+    IMatchmakingQueue::TimePoint now) {
     std::vector<MatchExpireEvent> events;
-    const std::vector<MatchQueue::PlayerId> expired = queue_.expire(now);
-    for (MatchQueue::PlayerId playerId : expired) {
-        const auto hdl = registry_.hdlForPlayer(playerId);
+    const std::vector<IMatchmakingQueue::UserId> expired = queue_.expire(now);
+    for (IMatchmakingQueue::UserId userId : expired) {
+        const auto hdl = registry_.hdlForUserId(userId);
         if (!hdl) {
             continue;
         }

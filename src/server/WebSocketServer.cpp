@@ -2,9 +2,12 @@
 
 #include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
-#include "server/MatchQueue.h"
+#include "server/redis/InMemoryMatchmakingQueue.h"
 #include "server/redis/InMemoryRoutingStore.h"
+#include "server/redis/InMemorySessionTicketStore.h"
+#include "server/redis/RedisMatchmakingQueue.h"
 #include "server/redis/RedisRoutingStore.h"
+#include "server/redis/RedisSessionTicketStore.h"
 #include "util/Env.h"
 
 #include <chrono>
@@ -67,6 +70,22 @@ std::unique_ptr<IRoutingStore> makeRoutingStore(
     return std::make_unique<InMemoryRoutingStore>();
 }
 
+std::unique_ptr<ISessionTicketStore> makeTicketStore(
+    std::unique_ptr<RedisClient>& redis) {
+    if (redis) {
+        return std::make_unique<RedisSessionTicketStore>(*redis);
+    }
+    return std::make_unique<InMemorySessionTicketStore>();
+}
+
+std::unique_ptr<IMatchmakingQueue> makeMatchmakingQueue(
+    std::unique_ptr<RedisClient>& redis) {
+    if (redis) {
+        return std::make_unique<RedisMatchmakingQueue>(*redis);
+    }
+    return std::make_unique<InMemoryMatchmakingQueue>();
+}
+
 }  // namespace
 
 WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
@@ -80,11 +99,12 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
       users_(*usersRepo_, &logger_),
       auth_(users_),
       registry_(),
-      matchCoordinator_(registry_),
-      ticketStore_(),
-      tickets_(SessionTicketService::requireSecretFromEnv(), ticketStore_),
       redis_(makeRedisIfNeeded(routingStore)),
       routingStore_(makeRoutingStore(std::move(routingStore), redis_)),
+      ticketStore_(makeTicketStore(redis_)),
+      tickets_(SessionTicketService::requireSecretFromEnv(), *ticketStore_),
+      matchmakingQueue_(makeMatchmakingQueue(redis_)),
+      matchCoordinator_(registry_, *matchmakingQueue_),
       allocator_(*routingStore_),
       containerId_(::containerId()),
       roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
@@ -180,7 +200,9 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
         }
 #endif
 
-        matchCoordinator_.removeFromQueue(client.playerId);
+        if (client.userId > 0) {
+            matchCoordinator_.removeFromQueue(client.userId);
+        }
 
         if (userId > 0) {
             try {
@@ -566,8 +588,9 @@ int WebSocketServer::run() {
                     "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");
         {
             std::ostringstream oss;
-            oss << "Matchmaking: ELO +/-" << MatchQueue::eloWindow()
-                << ", timeout " << (MatchQueue::queueTimeoutMs() / 1000) << "s";
+            oss << "Matchmaking: ELO +/-" << InMemoryMatchmakingQueue::eloWindow()
+                << ", timeout "
+                << (InMemoryMatchmakingQueue::queueTimeoutMs() / 1000) << "s";
             logger_.log(LogLevel::Info, "Server", oss.str());
         }
         logger_.log(LogLevel::Info, "Server",

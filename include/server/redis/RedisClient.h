@@ -22,11 +22,22 @@ public:
     RedisClient& operator=(const RedisClient&) = delete;
 
     void set(const std::string& key, const std::string& value);
+    // SET key value NX EX ttlSeconds. Returns true if the key was set.
+    bool setNxEx(const std::string& key, const std::string& value,
+                 int ttlSeconds);
     std::optional<std::string> get(const std::string& key) const;
     void del(const std::string& key);
     void sadd(const std::string& key, const std::string& member);
     void srem(const std::string& key, const std::string& member);
     std::vector<std::string> smembers(const std::string& key) const;
+    void zadd(const std::string& key, double score, const std::string& member);
+    void zrem(const std::string& key, const std::string& member);
+    std::vector<std::string> zrangeByScore(const std::string& key, double min,
+                                           double max) const;
+    std::vector<std::string> zrangeAll(const std::string& key) const;
+    std::optional<double> zscore(const std::string& key,
+                                 const std::string& member) const;
+    std::size_t zcard(const std::string& key) const;
     // PING; throws on failure.
     void ping() const;
 };

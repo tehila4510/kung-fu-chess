@@ -304,6 +304,21 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
             blackRating_ = message.welcome.blackRating;
             statusLine_ = "Seated as " + std::string(1, assignedColor_) +
                           ". Waiting for board...";
+            if (client_ != nullptr && !message.welcome.roomId.empty() &&
+                !message.welcome.sessionTicket.empty()) {
+                client_->send("BIND_ROOM " + message.welcome.roomId + " " +
+                              message.welcome.sessionTicket);
+                statusLine_ = "Seated as " + std::string(1, assignedColor_) +
+                              ". Binding room...";
+            }
+            break;
+        case protocol::RemoteMessageKind::RoomBound:
+            if (logger_ != nullptr) {
+                logger_->log(LogLevel::Info, "Session",
+                             "Room bound: " + message.welcome.roomId);
+            }
+            statusLine_ = "Seated as " + std::string(1, assignedColor_) +
+                          ". Room bound.";
             break;
         case protocol::RemoteMessageKind::State: {
             const bool keepOpponentBanner =

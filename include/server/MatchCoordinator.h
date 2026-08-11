@@ -2,8 +2,9 @@
 #define MATCH_COORDINATOR_H
 
 #include "server/ConnectionRegistry.h"
-#include "server/MatchQueue.h"
+#include "server/redis/IMatchmakingQueue.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -18,18 +19,20 @@ struct MatchExpireEvent {
     ConnectionHdl hdl;
 };
 
-// Owns MatchQueue; mutates Queued / Authenticated via ConnectionRegistry.
-// Never sends JSON; never sets Seated.
+
 class MatchCoordinator {
     ConnectionRegistry& registry_;
-    MatchQueue queue_;
+    IMatchmakingQueue& queue_;
+
+    bool isMatchable(IMatchmakingQueue::UserId userId) const;
+    void reenqueueIfQueued(IMatchmakingQueue::UserId userId);
 
 public:
-    explicit MatchCoordinator(ConnectionRegistry& registry);
+    MatchCoordinator(ConnectionRegistry& registry, IMatchmakingQueue& queue);
 
-    void removeFromQueue(MatchQueue::PlayerId id);
+    void removeFromQueue(IMatchmakingQueue::UserId userId);
     MatchPlayResult play(ConnectionHdl hdl);
-    std::vector<MatchExpireEvent> expire(MatchQueue::TimePoint now);
+    std::vector<MatchExpireEvent> expire(IMatchmakingQueue::TimePoint now);
 };
 
 #endif

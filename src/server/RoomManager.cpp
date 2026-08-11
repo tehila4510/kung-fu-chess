@@ -648,6 +648,7 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
 RebindOutcome RoomManager::tryRebind(const std::string& username,
                                      ConnectionHdl hdl, int rating,
                                      std::int64_t userId) {
+    // Username/room soft-disconnect only — never enqueue or touch matchmaking.
     RebindOutcome outcome;
     if (username.empty()) {
         return outcome;

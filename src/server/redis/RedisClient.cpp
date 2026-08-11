@@ -123,6 +123,27 @@ void RedisClient::set(const std::string& key, const std::string& value) {
     freeReplyObject(reply);
 }
 
+bool RedisClient::setNxEx(const std::string& key, const std::string& value,
+                          int ttlSeconds) {
+    if (ttlSeconds <= 0) {
+        return false;
+    }
+    redisReply* reply = static_cast<redisReply*>(command(
+        "SET %s %s NX EX %d", key.c_str(), value.c_str(), ttlSeconds));
+    if (reply == nullptr) {
+        auto* ctx = static_cast<redisContext*>(ctx_);
+        throw std::runtime_error(std::string("SET NX EX: ") +
+                                 (ctx != nullptr ? ctx->errstr : "null"));
+    }
+    if (reply->type == REDIS_REPLY_NIL) {
+        freeReplyObject(reply);
+        return false;
+    }
+    throwIfBad(reply, "SET NX EX");
+    freeReplyObject(reply);
+    return true;
+}
+
 std::optional<std::string> RedisClient::get(const std::string& key) const {
     auto* ctx = static_cast<redisContext*>(ctx_);
     redisReply* reply =
@@ -185,4 +206,104 @@ std::vector<std::string> RedisClient::smembers(const std::string& key) const {
     }
     freeReplyObject(reply);
     return out;
+}
+
+void RedisClient::zadd(const std::string& key, double score,
+                       const std::string& member) {
+    redisReply* reply = static_cast<redisReply*>(command(
+        "ZADD %s %f %s", key.c_str(), score, member.c_str()));
+    throwIfBad(reply, "ZADD");
+    freeReplyObject(reply);
+}
+
+void RedisClient::zrem(const std::string& key, const std::string& member) {
+    redisReply* reply = static_cast<redisReply*>(
+        command("ZREM %s %s", key.c_str(), member.c_str()));
+    throwIfBad(reply, "ZREM");
+    freeReplyObject(reply);
+}
+
+std::vector<std::string> RedisClient::zrangeByScore(const std::string& key,
+                                                    double min,
+                                                    double max) const {
+    auto* ctx = static_cast<redisContext*>(ctx_);
+    redisReply* reply = static_cast<redisReply*>(redisCommand(
+        ctx, "ZRANGEBYSCORE %s %f %f", key.c_str(), min, max));
+    if (reply == nullptr) {
+        throw std::runtime_error(std::string("ZRANGEBYSCORE: ") + ctx->errstr);
+    }
+    if (reply->type != REDIS_REPLY_ARRAY) {
+        freeReplyObject(reply);
+        throw std::runtime_error("ZRANGEBYSCORE: unexpected reply type");
+    }
+    std::vector<std::string> out;
+    out.reserve(static_cast<std::size_t>(reply->elements));
+    for (std::size_t i = 0; i < reply->elements; ++i) {
+        const redisReply* el = reply->element[i];
+        if (el != nullptr && el->type == REDIS_REPLY_STRING && el->str != nullptr) {
+            out.emplace_back(el->str, static_cast<std::size_t>(el->len));
+        }
+    }
+    freeReplyObject(reply);
+    return out;
+}
+
+std::vector<std::string> RedisClient::zrangeAll(const std::string& key) const {
+    auto* ctx = static_cast<redisContext*>(ctx_);
+    redisReply* reply =
+        static_cast<redisReply*>(redisCommand(ctx, "ZRANGE %s 0 -1", key.c_str()));
+    if (reply == nullptr) {
+        throw std::runtime_error(std::string("ZRANGE: ") + ctx->errstr);
+    }
+    if (reply->type != REDIS_REPLY_ARRAY) {
+        freeReplyObject(reply);
+        throw std::runtime_error("ZRANGE: unexpected reply type");
+    }
+    std::vector<std::string> out;
+    out.reserve(static_cast<std::size_t>(reply->elements));
+    for (std::size_t i = 0; i < reply->elements; ++i) {
+        const redisReply* el = reply->element[i];
+        if (el != nullptr && el->type == REDIS_REPLY_STRING && el->str != nullptr) {
+            out.emplace_back(el->str, static_cast<std::size_t>(el->len));
+        }
+    }
+    freeReplyObject(reply);
+    return out;
+}
+
+std::optional<double> RedisClient::zscore(const std::string& key,
+                                          const std::string& member) const {
+    auto* ctx = static_cast<redisContext*>(ctx_);
+    redisReply* reply = static_cast<redisReply*>(
+        redisCommand(ctx, "ZSCORE %s %s", key.c_str(), member.c_str()));
+    if (reply == nullptr) {
+        throw std::runtime_error(std::string("ZSCORE: ") + ctx->errstr);
+    }
+    if (reply->type == REDIS_REPLY_NIL) {
+        freeReplyObject(reply);
+        return std::nullopt;
+    }
+    if (reply->type != REDIS_REPLY_STRING || reply->str == nullptr) {
+        freeReplyObject(reply);
+        throw std::runtime_error("ZSCORE: unexpected reply type");
+    }
+    const double score = std::atof(reply->str);
+    freeReplyObject(reply);
+    return score;
+}
+
+std::size_t RedisClient::zcard(const std::string& key) const {
+    auto* ctx = static_cast<redisContext*>(ctx_);
+    redisReply* reply =
+        static_cast<redisReply*>(redisCommand(ctx, "ZCARD %s", key.c_str()));
+    if (reply == nullptr) {
+        throw std::runtime_error(std::string("ZCARD: ") + ctx->errstr);
+    }
+    if (reply->type != REDIS_REPLY_INTEGER) {
+        freeReplyObject(reply);
+        throw std::runtime_error("ZCARD: unexpected reply type");
+    }
+    const std::size_t n = static_cast<std::size_t>(reply->integer);
+    freeReplyObject(reply);
+    return n;
 }
