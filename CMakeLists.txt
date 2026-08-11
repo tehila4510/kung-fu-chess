@@ -189,6 +189,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/RedisRoomCommandRelay.cpp
         src/server/AuthSeatCommandBridge.cpp
         src/server/EdgeRoomUpdateBridge.cpp
+        src/server/AuthControlBridge.cpp
+        src/server/EdgeInboxBridge.cpp
         src/server/MatchQueue.cpp
         src/server/MatchRoom.cpp
         src/server/GameSession.cpp
@@ -201,6 +203,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/redis/RedisSubscriber.cpp
         src/server/redis/RoomPubSubChannels.cpp
         src/server/redis/RoomPubSubEnvelopes.cpp
+        src/server/redis/ControlPubSubEnvelopes.cpp
         src/server/redis/RedisRoutingStore.cpp
         src/server/redis/RedisSessionTicketStore.cpp
         src/server/redis/RedisMatchmakingQueue.cpp
@@ -268,6 +271,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/RedisRoomCommandRelay.cpp
         src/server/AuthSeatCommandBridge.cpp
         src/server/EdgeRoomUpdateBridge.cpp
+        src/server/AuthControlBridge.cpp
+        src/server/EdgeInboxBridge.cpp
         src/server/MatchRoom.cpp
         src/server/MatchQueue.cpp
         src/server/GameSession.cpp
@@ -280,6 +285,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/redis/RedisSubscriber.cpp
         src/server/redis/RoomPubSubChannels.cpp
         src/server/redis/RoomPubSubEnvelopes.cpp
+        src/server/redis/ControlPubSubEnvelopes.cpp
         src/server/redis/RedisRoutingStore.cpp
         src/server/redis/RedisSessionTicketStore.cpp
         src/server/redis/RedisMatchmakingQueue.cpp

@@ -10,6 +10,14 @@ std::string roomUpdatesChannel(const std::string& roomId) {
     return "room:" + roomId + ":updates";
 }
 
+std::string authInboxChannel(const std::string& authContainerId) {
+    return "auth:" + authContainerId + ":inbox";
+}
+
+std::string edgeInboxChannel(const std::string& edgeContainerId) {
+    return "edge:" + edgeContainerId + ":inbox";
+}
+
 const char* roomCommandSubscribePattern() {
     return "room:*";
 }

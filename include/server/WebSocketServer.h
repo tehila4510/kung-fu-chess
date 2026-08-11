@@ -19,7 +19,10 @@
 #include "server/RoomManager.h"
 #include "server/IRoomCommandRelay.h"
 #include "server/AuthSeatCommandBridge.h"
+#include "server/AuthControlBridge.h"
 #include "server/EdgeRoomUpdateBridge.h"
+#include "server/EdgeInboxBridge.h"
+#include "server/redis/ControlPubSubEnvelopes.h"
 #include "server/redis/GameAllocator.h"
 #include "server/redis/IMatchmakingQueue.h"
 #include "server/redis/IRoutingStore.h"
@@ -62,13 +65,18 @@ class WebSocketServer {
     MatchCoordinator matchCoordinator_;
     GameAllocator allocator_;
     std::string containerId_;
+    std::string authContainerId_;
     RoomManager roomManager_;
     std::unique_ptr<IRoomCommandRelay> seatRelay_;
     std::unique_ptr<AuthSeatCommandBridge> authSeatBridge_;
+    std::unique_ptr<AuthControlBridge> authControlBridge_;
     std::unique_ptr<EdgeRoomUpdateBridge> edgeUpdateBridge_;
+    std::unique_ptr<EdgeInboxBridge> edgeInboxBridge_;
 
     std::unique_ptr<asio::steady_timer> tickTimer_;
     bool running_ = false;
+
+    bool publishControl(const AuthInboxEnvelope& envelope);
 
     void onOpen(ConnectionHdl hdl);
     void onClose(ConnectionHdl hdl);

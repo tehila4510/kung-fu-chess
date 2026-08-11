@@ -25,10 +25,14 @@ std::string redisUrl();
 // CONTAINER_ID env if set; otherwise a generated UUID-like string (process-local).
 std::string containerId();
 
+// Authoritative container id for Edge→Auth control inbox (AUTH_CONTAINER_ID).
+// Auth/monolith default to containerId() when unset; Edge requires it when split.
+std::string authContainerId();
+
 // Step 3 process role. SERVER_ROLE=monolith|edge|auth (default monolith).
 // Invalid values throw std::invalid_argument.
-// edge|auth require REDIS_URL; seated moves use Redis Pub/Sub (monolith keeps
-// LocalRoomCommandRelay). PLAY/waiting control-plane stays local until sub-step 6.
+// edge|auth require REDIS_URL; seated + control-plane use Redis Pub/Sub
+// (monolith keeps LocalRoomCommandRelay + in-process rooms/matchmaking).
 enum class ServerRole { Monolith, Edge, Auth };
 
 ServerRole serverRole();

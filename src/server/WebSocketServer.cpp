@@ -4,6 +4,7 @@
 #include "protocol/StateSerializer.h"
 #include "server/LocalRoomCommandRelay.h"
 #include "server/RedisRoomCommandRelay.h"
+#include "server/redis/ControlPubSubEnvelopes.h"
 #include "server/redis/InMemoryMatchmakingQueue.h"
 #include "server/redis/InMemoryRoutingStore.h"
 #include "server/redis/InMemorySessionTicketStore.h"
@@ -111,12 +112,17 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
       matchCoordinator_(registry_, *matchmakingQueue_),
       allocator_(*routingStore_),
       containerId_(::containerId()),
+      authContainerId_(::authContainerId()),
       roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
                    logger_.tee("MoveLog"), envOr("SOUNDS_DIR", "assets/sounds"),
                    logger_.tee("Sound"), &logger_) {
     if ((role_ == ServerRole::Edge || role_ == ServerRole::Auth) && !redis_) {
         throw std::runtime_error(
             "SERVER_ROLE edge/auth requires REDIS_URL (hiredis)");
+    }
+    if (role_ == ServerRole::Edge && authContainerId_.empty()) {
+        throw std::runtime_error(
+            "SERVER_ROLE=edge requires AUTH_CONTAINER_ID (Auth CONTAINER_ID)");
     }
 
     if (role_ == ServerRole::Edge) {
@@ -127,9 +133,16 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
             std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
     }
 
-    routingStore_->registerContainer(containerId_);
-    logger_.log(LogLevel::Info, "Routing",
-                "Registered container_id=" + containerId_);
+    // Only Auth/monolith are GameAllocator candidates.
+    if (role_ != ServerRole::Edge) {
+        routingStore_->registerContainer(containerId_);
+        logger_.log(LogLevel::Info, "Routing",
+                    "Registered authoritative container_id=" + containerId_);
+    } else {
+        logger_.log(LogLevel::Info, "Routing",
+                    "Edge container_id=" + containerId_ +
+                        " auth_container_id=" + authContainerId_);
+    }
 
     server_.init_asio();
     server_.set_reuse_addr(true);
@@ -146,20 +159,37 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
 
 WebSocketServer::~WebSocketServer() {
     running_ = false;
+    if (edgeInboxBridge_) {
+        edgeInboxBridge_->stop();
+        edgeInboxBridge_.reset();
+    }
     if (edgeUpdateBridge_) {
         edgeUpdateBridge_->stop();
         edgeUpdateBridge_.reset();
+    }
+    if (authControlBridge_) {
+        authControlBridge_->stop();
+        authControlBridge_.reset();
     }
     if (authSeatBridge_) {
         authSeatBridge_->stop();
         authSeatBridge_.reset();
     }
     roomManager_.clear();
-    try {
-        routingStore_->unregisterContainer(containerId_);
-    } catch (...) {
-        // Best-effort only (crashes leave stale registry until Step 6 TTL).
+    if (role_ != ServerRole::Edge) {
+        try {
+            routingStore_->unregisterContainer(containerId_);
+        } catch (...) {
+            // Best-effort only (crashes leave stale registry until Step 6 TTL).
+        }
     }
+}
+
+bool WebSocketServer::publishControl(const AuthInboxEnvelope& envelope) {
+    if (!redis_ || authContainerId_.empty()) {
+        return false;
+    }
+    return publishAuthInbox(*redis_, authContainerId_, envelope);
 }
 
 void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
@@ -232,7 +262,7 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
         }
 #endif
 
-        if (client.userId > 0) {
+        if (client.userId > 0 && role_ != ServerRole::Edge) {
             matchCoordinator_.removeFromQueue(client.userId);
         }
 
@@ -243,6 +273,31 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
                 logger_.log(LogLevel::Warn, "Routing",
                             std::string("clearUserEdge failed: ") + ex.what());
             }
+        }
+
+        if (role_ == ServerRole::Edge) {
+            AuthInboxEnvelope env;
+            env.userId = userId;
+            env.edgeId = containerId_;
+            env.username = client.username;
+            env.rating = client.rating;
+            if (client.state == ClientState::WaitingInRoom ||
+                client.state == ClientState::Queued ||
+                client.state == ClientState::Seated) {
+                if (client.state == ClientState::Seated && client.matchId >= 0) {
+                    env.type = "disconnect";
+                    env.roomId = std::to_string(client.matchId);
+                } else if (client.state == ClientState::WaitingInRoom) {
+                    env.type = "leave_room";
+                } else {
+                    env.type = "disconnect";
+                }
+                if (userId > 0) {
+                    publishControl(env);
+                }
+            }
+            registry_.removeConnection(hdl);
+            return;
         }
 
         if (client.state == ClientState::WaitingInRoom) {
@@ -358,7 +413,10 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         }
 
         const RebindOutcome rebind =
-            roomManager_.tryRebind(auth.username, hdl, auth.rating, auth.userId);
+            role_ == ServerRole::Edge
+                ? RebindOutcome{}
+                : roomManager_.tryRebind(auth.username, hdl, auth.rating,
+                                         auth.userId);
         if (rebind.ok) {
             if (auth.userId > 0) {
                 try {
@@ -395,6 +453,15 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         }
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
+        if (role_ == ServerRole::Edge && auth.userId > 0) {
+            AuthInboxEnvelope env;
+            env.type = "rebind";
+            env.userId = auth.userId;
+            env.edgeId = containerId_;
+            env.username = auth.username;
+            env.rating = auth.rating;
+            publishControl(env);
+        }
         std::ostringstream oss;
         oss << "Player " << auth.username << " authenticated (rating "
             << auth.rating << ")";
@@ -457,6 +524,75 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                              client->state == ClientState::Queued ||
                              client->state == ClientState::WaitingInRoom;
         if (preSeat) {
+            if (role_ == ServerRole::Edge) {
+                AuthInboxEnvelope env;
+                env.userId = client->userId;
+                env.edgeId = containerId_;
+                env.username = client->username;
+                env.rating = client->rating;
+                if (line.rfind("CREATE_ROOM", 0) == 0) {
+                    std::string code;
+                    if (line.size() > 11 && line[11] == ' ') {
+                        code = line.substr(12);
+                    } else if (line != "CREATE_ROOM") {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("invalid_room_code"));
+                        return;
+                    }
+                    env.type = "create_room";
+                    env.code = code;
+                    if (!publishControl(env)) {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("relay_unavailable"));
+                    }
+                    return;
+                }
+                if (line.rfind("JOIN_ROOM", 0) == 0) {
+                    if (line.size() <= 10 || line[9] != ' ') {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("invalid_room_code"));
+                        return;
+                    }
+                    env.type = "join_room";
+                    env.code = line.substr(10);
+                    if (!publishControl(env)) {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("relay_unavailable"));
+                    }
+                    return;
+                }
+                if (line == "LEAVE_ROOM") {
+                    env.type = "leave_room";
+                    if (!publishControl(env)) {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("relay_unavailable"));
+                    }
+                    return;
+                }
+                if (line == "PLAY") {
+                    if (client->state == ClientState::WaitingInRoom) {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("already_in_room"));
+                        return;
+                    }
+                    if (client->state == ClientState::Queued) {
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("already_searching"));
+                        return;
+                    }
+                    registry_.setQueued(hdl);
+                    env.type = "play";
+                    if (!publishControl(env)) {
+                        registry_.setAuthenticatedFromQueue(hdl);
+                        sendJson(hdl,
+                                 protocol::serializeErrorJson("relay_unavailable"));
+                        return;
+                    }
+                    return;
+                }
+                sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+                return;
+            }
             if (line.rfind("CREATE_ROOM", 0) == 0) {
                 std::string code;
                 if (line.size() > 11 && line[11] == ' ') {
@@ -536,6 +672,24 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         }
 
         if (line == "LEAVE_ROOM") {
+            if (role_ == ServerRole::Edge) {
+                AuthInboxEnvelope env;
+                env.type = "resign";
+                env.userId = client->userId;
+                env.edgeId = containerId_;
+                env.username = client->username;
+                env.rating = client->rating;
+                if (!client->boundRoomId.empty()) {
+                    env.roomId = client->boundRoomId;
+                } else if (client->matchId >= 0) {
+                    env.roomId = std::to_string(client->matchId);
+                }
+                if (!publishControl(env)) {
+                    sendJson(hdl,
+                             protocol::serializeErrorJson("relay_unavailable"));
+                }
+                return;
+            }
             const RoomCommandResult resigned = roomManager_.resignSeat(hdl);
             if (!resigned.errorReason.empty()) {
                 sendJson(hdl, protocol::serializeErrorJson(resigned.errorReason));
@@ -595,27 +749,41 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         return;
     }
 
+    if (role_ == ServerRole::Edge) {
+        // Edge has no matchmaking expire / game tick — Auth owns those.
+        scheduleTick();
+        return;
+    }
+
     const auto expired =
         matchCoordinator_.expire(std::chrono::steady_clock::now());
     for (const MatchExpireEvent& event : expired) {
-        const ClientConn* client = registry_.getClient(event.hdl);
+        if (role_ == ServerRole::Auth && authControlBridge_) {
+            authControlBridge_->publishMatchNotFound(event.userId);
+            continue;
+        }
+        const auto hdl = registry_.hdlForUserId(event.userId);
+        if (!hdl.has_value()) {
+            continue;
+        }
+        const ClientConn* client = registry_.getClient(*hdl);
         if (client != nullptr) {
             logger_.log(LogLevel::Warn, "Matchmaking",
                         "Matchmaking timeout for " + client->username);
         }
-        sendJson(event.hdl, protocol::serializeErrorJson("match_not_found"));
+        sendJson(*hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
     if (role_ == ServerRole::Auth && authSeatBridge_) {
         for (const RoomMessageBatch& batch : roomManager_.tickAllGrouped(tickMs_)) {
             authSeatBridge_->publishRoomUpdates(batch.roomId, batch.messages);
-            // Auth-colocated sockets (until control-plane split): also deliver locally.
+            if (authControlBridge_) {
+                authControlBridge_->publishRoomUpdates(batch.roomId,
+                                                       batch.messages);
+            }
             sendAll(batch.messages);
         }
-    } else if (role_ != ServerRole::Edge) {
-        sendAll(roomManager_.tickAll(tickMs_));
     } else {
-        // Edge: no authoritative tick. PLAY-local rooms still tick until sub-step 6.
         sendAll(roomManager_.tickAll(tickMs_));
     }
     scheduleTick();
@@ -638,6 +806,10 @@ int WebSocketServer::run() {
             authSeatBridge_ = std::make_unique<AuthSeatCommandBridge>(
                 *redis_, redisUrl(), roomManager_, postToIo, &logger_);
             authSeatBridge_->start();
+            authControlBridge_ = std::make_unique<AuthControlBridge>(
+                *redis_, redisUrl(), *routingStore_, matchCoordinator_,
+                roomManager_, authContainerId_, postToIo, &logger_);
+            authControlBridge_->start();
         }
         if (role_ == ServerRole::Edge && redis_) {
             edgeUpdateBridge_ = std::make_unique<EdgeRoomUpdateBridge>(
@@ -647,6 +819,16 @@ int WebSocketServer::run() {
                 },
                 &logger_);
             edgeUpdateBridge_->start();
+            edgeInboxBridge_ = std::make_unique<EdgeInboxBridge>(
+                redisUrl(), registry_, containerId_, postToIo,
+                [this](std::int64_t userId, const std::string& payload) {
+                    const auto hdl = registry_.hdlForUserId(userId);
+                    if (hdl.has_value()) {
+                        sendJson(*hdl, payload);
+                    }
+                },
+                &logger_);
+            edgeInboxBridge_->start();
         }
 
         {
@@ -654,23 +836,17 @@ int WebSocketServer::run() {
             oss << "Kung Fu Chess WebSocket server listening on port " << port_
                 << " SERVER_ROLE=" << toString(role_)
                 << " CONTAINER_ID=" << containerId_;
+            if (role_ == ServerRole::Edge) {
+                oss << " AUTH_CONTAINER_ID=" << authContainerId_;
+            }
             logger_.log(LogLevel::Info, "Server", oss.str());
         }
         if (role_ == ServerRole::Edge) {
             logger_.log(LogLevel::Info, "Server",
-                        "Edge: seated moves PUBLISH room:{id}; updates via "
-                        "PSUBSCRIBE room:*:updates");
-            logger_.log(LogLevel::Warn, "Server",
-                        "PLAY/waiting/rebind control-plane still local until "
-                        "sub-step 6 — Auth must own MatchRooms for cross-process "
-                        "seated play");
+                        "Edge: control via auth inbox; seated via room Pub/Sub");
         } else if (role_ == ServerRole::Auth) {
             logger_.log(LogLevel::Info, "Server",
-                        "Auth: PSUBSCRIBE room:* seat commands; PUBLISH "
-                        "room:{id}:updates");
-            logger_.log(LogLevel::Warn, "Server",
-                        "Control-plane (PLAY/waiting) still on this process until "
-                        "sub-step 6");
+                        "Auth: control inbox + room command/updates Pub/Sub");
         }
         logger_.log(LogLevel::Info, "Server",
                     "Flow: AUTH <user> <pass> then PLAY or CREATE_ROOM / JOIN_ROOM");

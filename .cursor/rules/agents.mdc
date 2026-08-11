@@ -105,9 +105,10 @@ include/
 > `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` /
 > `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
 > `SERVER_ROLE=monolith|edge|auth` (default `monolith`): monolith keeps
-> `LocalRoomCommandRelay`; edge/auth require `REDIS_URL` and wire seated moves via
-> Redis Pub/Sub (`RedisRoomCommandRelay` / `AuthSeatCommandBridge` /
-> `EdgeRoomUpdateBridge`). PLAY/waiting control-plane still local until sub-step 6.
+> `LocalRoomCommandRelay` + in-process rooms/matchmaking; edge/auth require
+> `REDIS_URL` and wire seated + control-plane via Redis Pub/Sub
+> (`RedisRoomCommandRelay` / `AuthSeatCommandBridge` / `EdgeRoomUpdateBridge` /
+> `AuthControlBridge` / `EdgeInboxBridge`). Edge needs `AUTH_CONTAINER_ID`.
 >
 > **Convention:** In similar cases (new ports, paths, timeouts, auth/ELO knobs),
 > **use Env** — do not introduce bare hardcoded `constexpr` for ops/tunables.

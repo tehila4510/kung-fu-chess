@@ -13,6 +13,7 @@
 #include "server/redis/RedisClient.h"
 #include "server/redis/RoomPubSubChannels.h"
 #include "server/redis/RoomPubSubEnvelopes.h"
+#include "server/redis/ControlPubSubEnvelopes.h"
 #include "server/redis/SessionTicketService.h"
 
 #include <chrono>
@@ -77,6 +78,44 @@ TEST_CASE("Seat command + room updates envelope round-trip") {
     REQUIRE(parsedUp->payloads.size() == 1);
     CHECK(parsedUp->payloads[0].userId == 9);
     CHECK(parsedUp->payloads[0].payload == "{\"type\":\"state\"}");
+}
+
+TEST_CASE("Control inbox envelope round-trip") {
+    CHECK(authInboxChannel("auth-1") == "auth:auth-1:inbox");
+    CHECK(edgeInboxChannel("edge-1") == "edge:edge-1:inbox");
+
+    AuthInboxEnvelope auth;
+    auth.type = "play";
+    auth.userId = 7;
+    auth.edgeId = "edge-1";
+    auth.username = "alice";
+    auth.rating = 1500;
+    const auto parsedAuth =
+        parseAuthInboxEnvelope(serializeAuthInboxEnvelope(auth));
+    REQUIRE(parsedAuth.has_value());
+    CHECK(parsedAuth->type == "play");
+    CHECK(parsedAuth->userId == 7);
+    CHECK(parsedAuth->edgeId == "edge-1");
+    CHECK(parsedAuth->username == "alice");
+    CHECK(parsedAuth->rating == 1500);
+
+    EdgeInboxEnvelope edge;
+    EdgeClientDirective d;
+    d.userId = 7;
+    d.setState = "seated";
+    d.matchId = 3;
+    d.color = 'W';
+    d.messages.push_back("{\"type\":\"welcome\"}");
+    edge.directives.push_back(d);
+    const auto parsedEdge =
+        parseEdgeInboxEnvelope(serializeEdgeInboxEnvelope(edge));
+    REQUIRE(parsedEdge.has_value());
+    REQUIRE(parsedEdge->directives.size() == 1);
+    CHECK(parsedEdge->directives[0].userId == 7);
+    CHECK(parsedEdge->directives[0].setState == "seated");
+    CHECK(parsedEdge->directives[0].matchId == 3);
+    CHECK(parsedEdge->directives[0].color == 'W');
+    REQUIRE(parsedEdge->directives[0].messages.size() == 1);
 }
 
 TEST_CASE("Redis seated command → Auth → updates fan-out (gated)") {

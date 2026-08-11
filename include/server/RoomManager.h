@@ -50,13 +50,22 @@ struct RebindOutcome {
     bool ok = false;
     int matchId = -1;
     char color = '?';
+    bool roomBound = false;
+    std::string boundRoomId;
     std::vector<OutboundMessage> messages;
+};
+
+struct SeatPlayerInfo {
+    std::int64_t userId = 0;
+    std::string username;
+    int rating = 0;
 };
 
 struct WaitingRoom {
     std::string code;
-    ConnectionHdl white;
+    std::int64_t whiteUserId = 0;
     std::string whiteUsername;
+    int whiteRating = 0;
 };
 
 // Test-only peer: force  without a full king-capture sequence.
@@ -116,26 +125,46 @@ public:
 
     // issueTickets: PLAY path issues HMAC tickets and leaves seats unbound until
     // BIND_ROOM. Private rooms use false (auto-bind, no ticket fields).
+    // updateLocalRegistry: monolith true; Auth false (Edge applies seating).
+    std::vector<OutboundMessage> createMatchForUsers(const SeatPlayerInfo& white,
+                                                     const SeatPlayerInfo& black,
+                                                     bool issueTickets,
+                                                     bool updateLocalRegistry);
     std::vector<OutboundMessage> createMatch(ConnectionHdl white,
                                              ConnectionHdl black,
                                              bool issueTickets = false);
     RoomCommandResult createWaitingRoom(ConnectionHdl hdl,
                                         const std::string& optionalCode);
+    RoomCommandResult createWaitingRoomForUser(const SeatPlayerInfo& host,
+                                               const std::string& optionalCode,
+                                               bool updateLocalRegistry);
     RoomCommandResult joinWaitingRoom(ConnectionHdl hdl, const std::string& code);
+    RoomCommandResult joinWaitingRoomForUser(const SeatPlayerInfo& joiner,
+                                             const std::string& code,
+                                             bool updateLocalRegistry);
     RoomCommandResult cancelWaitingRoom(ConnectionHdl hdl);
+    RoomCommandResult cancelWaitingRoomForUser(std::int64_t userId,
+                                               bool updateLocalRegistry);
     bool isWaitingCreator(ConnectionHdl hdl) const;
     void removeSpectator(int matchId, ConnectionHdl hdl);
     // Viewer LEAVE_ROOM: remove from spectator list, return Authenticated + room_left.
     RoomCommandResult leaveSpectator(ConnectionHdl hdl);
     // Seated LEAVE_ROOM: immediate forfeit (not soft-disconnect); reuses endGame + finishEndedMatch.
     RoomCommandResult resignSeat(ConnectionHdl hdl);
+    RoomCommandResult resignSeatByUserId(std::int64_t userId);
 
     std::vector<OutboundMessage> tearDownMatch(int matchId,
                                                ConnectionHdl exceptHdl);
     SoftDisconnectOutcome markSeatDisconnected(int matchId, ConnectionHdl hdl,
                                                TimePoint now);
+    SoftDisconnectOutcome markSeatDisconnectedByUserId(int matchId,
+                                                       std::int64_t userId,
+                                                       TimePoint now);
     RebindOutcome tryRebind(const std::string& username, ConnectionHdl hdl,
                             int rating, std::int64_t userId);
+    // Auth path: MatchRoom rebind + messages; no local registry seating.
+    RebindOutcome tryRebindByUserId(const std::string& username, int rating,
+                                    std::int64_t userId);
     RoomCommandResult handleSeatedCommand(ConnectionHdl hdl,
                                           const std::string& line);
     // Auth / Pub/Sub path: seat identity is userId (no ConnectionHdl).

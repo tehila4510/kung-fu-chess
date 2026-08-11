@@ -7,9 +7,12 @@
 // Step 3 Redis Pub/Sub channel names (Server_Design / plan).
 // Commands:  room:{roomId}
 // Updates:   room:{roomId}:updates
+// Control:   auth:{authId}:inbox  /  edge:{edgeId}:inbox
 
 std::string roomCommandChannel(const std::string& roomId);
 std::string roomUpdatesChannel(const std::string& roomId);
+std::string authInboxChannel(const std::string& authContainerId);
+std::string edgeInboxChannel(const std::string& edgeContainerId);
 
 // Patterns for Auth/Edge boot-time PSUBSCRIBE.
 const char* roomCommandSubscribePattern();

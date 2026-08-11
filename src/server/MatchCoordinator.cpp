@@ -34,6 +34,35 @@ void MatchCoordinator::removeFromQueue(IMatchmakingQueue::UserId userId) {
     }
 }
 
+MatchPlayResult MatchCoordinator::playForUser(std::int64_t userId, int rating) {
+    MatchPlayResult result;
+    if (userId <= 0) {
+        result.kind = MatchPlayResult::Kind::Rejected;
+        result.rejectReason = "not_authenticated";
+        return result;
+    }
+
+    queue_.enqueue(userId, rating, std::chrono::steady_clock::now());
+    const auto matched = queue_.tryMatch(userId);
+    if (!matched) {
+        result.kind = MatchPlayResult::Kind::Searching;
+        return result;
+    }
+
+    result.kind = MatchPlayResult::Kind::Matched;
+    result.whiteUserId = matched->white;
+    result.blackUserId = matched->black;
+    const auto whiteHdl = registry_.hdlForUserId(matched->white);
+    const auto blackHdl = registry_.hdlForUserId(matched->black);
+    if (whiteHdl) {
+        result.white = *whiteHdl;
+    }
+    if (blackHdl) {
+        result.black = *blackHdl;
+    }
+    return result;
+}
+
 MatchPlayResult MatchCoordinator::play(ConnectionHdl hdl) {
     MatchPlayResult result;
     const ClientConn* client = registry_.getClient(hdl);
@@ -103,6 +132,8 @@ MatchPlayResult MatchCoordinator::play(ConnectionHdl hdl) {
     result.kind = MatchPlayResult::Kind::Matched;
     result.white = *whiteHdl;
     result.black = *blackHdl;
+    result.whiteUserId = matched->white;
+    result.blackUserId = matched->black;
     return result;
 }
 
@@ -111,12 +142,14 @@ std::vector<MatchExpireEvent> MatchCoordinator::expire(
     std::vector<MatchExpireEvent> events;
     const std::vector<IMatchmakingQueue::UserId> expired = queue_.expire(now);
     for (IMatchmakingQueue::UserId userId : expired) {
+        MatchExpireEvent event;
+        event.userId = userId;
         const auto hdl = registry_.hdlForUserId(userId);
-        if (!hdl) {
-            continue;
+        if (hdl) {
+            registry_.setAuthenticatedFromQueue(*hdl);
+            event.hdl = *hdl;
         }
-        registry_.setAuthenticatedFromQueue(*hdl);
-        events.push_back(MatchExpireEvent{*hdl});
+        events.push_back(event);
     }
     return events;
 }

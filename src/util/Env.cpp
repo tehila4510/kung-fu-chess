@@ -149,6 +149,18 @@ std::string containerId() {
     return generated;
 }
 
+std::string authContainerId() {
+    const char* v = std::getenv("AUTH_CONTAINER_ID");
+    if (v != nullptr && v[0] != '\0') {
+        return std::string(v);
+    }
+    const ServerRole role = serverRole();
+    if (role == ServerRole::Auth || role == ServerRole::Monolith) {
+        return containerId();
+    }
+    return {};
+}
+
 const char* toString(ServerRole role) {
     switch (role) {
         case ServerRole::Monolith:

@@ -21,8 +21,8 @@ todos:
     content: "IMPLEMENT: Redis Pub/Sub seated command + updates fan-out"
     status: completed
   - id: impl-sub6-control-plane
-    content: "IMPLEMENT later (atomic): PLAY/waiting/rebind/disconnect via auth/edge inboxes"
-    status: pending
+    content: "IMPLEMENT atomic: PLAY/waiting/rebind/disconnect via auth/edge inboxes"
+    status: completed
   - id: impl-sub7-smoke-tests
     content: "IMPLEMENT later: dual-process smoke + monolith server-test green"
     status: pending
