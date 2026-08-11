@@ -34,11 +34,11 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
     std::shared_ptr<void> aliveW2;
     ConnectionHdl white = makeHdl(aliveW);
     ConnectionHdl black = makeHdl(aliveB);
-    room.seatPlayers(white, "alice", 1500, black, "bob", 1500);
+    room.seatPlayers(white, "alice", 1, 1500, black, "bob", 2, 1500);
 
     const auto now = std::chrono::steady_clock::now();
 
-    SUBCASE("markDisconnected freezes seat and allows username rebind") {
+    SUBCASE("markDisconnected freezes seat and allows userId rebind") {
         CHECK(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
         CHECK(room.hasSeatAwaitingReconnect());
         CHECK_FALSE(room.isWhiteConnected());
@@ -46,7 +46,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
         CHECK(room.remainingConnectedColor() == 'B');
 
         ConnectionHdl white2 = makeHdl(aliveW2);
-        const SeatRebindInfo rebound = room.tryRebindSeat("alice", white2, now);
+        const SeatRebindInfo rebound = room.tryRebindSeat(1, white2, now);
         CHECK(rebound.ok);
         CHECK(rebound.color == 'W');
         CHECK(rebound.hasOpponent);
@@ -59,7 +59,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
         const auto later = now + std::chrono::milliseconds(
                                MatchRoom::reconnectTimeoutMs() + 1);
         ConnectionHdl white2 = makeHdl(aliveW2);
-        const SeatRebindInfo rebound = room.tryRebindSeat("alice", white2, later);
+        const SeatRebindInfo rebound = room.tryRebindSeat(1, white2, later);
         CHECK_FALSE(rebound.ok);
         CHECK(room.hasSeatAwaitingReconnect());
     }
@@ -108,7 +108,7 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
         const auto almostExpired =
             now + std::chrono::milliseconds(MatchRoom::reconnectTimeoutMs() - 500);
         ConnectionHdl white2 = makeHdl(aliveW2);
-        REQUIRE(room.tryRebindSeat("alice", white2, almostExpired).ok);
+        REQUIRE(room.tryRebindSeat(1, white2, almostExpired).ok);
 
         const auto secondDisconnectAt = almostExpired;
         CHECK(room.markDisconnected(white2, secondDisconnectAt) ==
@@ -152,4 +152,36 @@ TEST_CASE("MatchRoom soft-disconnect rebind and double-disconnect") {
         CHECK(users.loginOrRegister("alice", "x").rating == aliceBefore);
         CHECK(users.loginOrRegister("bob", "x").rating == bobBefore);
     }
+}
+
+TEST_CASE("MatchRoom rebind matches userId not display username") {
+    FakeUserRepository repo;
+    UserService users(repo);
+    std::ostringstream moveLog;
+    std::ostringstream soundOut;
+    MoveLogSubscriber moveLogSub(moveLog);
+    SoundSubscriber soundSub("assets/sounds", soundOut);
+
+    MatchRoom room(1, users, &moveLogSub, &soundSub);
+    std::shared_ptr<void> aliveW;
+    std::shared_ptr<void> aliveB;
+    std::shared_ptr<void> aliveW2;
+    ConnectionHdl white = makeHdl(aliveW);
+    ConnectionHdl black = makeHdl(aliveB);
+    // Display strings are not the match key; seat ids 42/43 are.
+    room.seatPlayers(white, "alice", 42, 1500, black, "bob", 43, 1500);
+
+    const auto now = std::chrono::steady_clock::now();
+    REQUIRE(room.markDisconnected(white, now) == MarkDisconnectResult::SoftMarked);
+
+    ConnectionHdl white2 = makeHdl(aliveW2);
+    CHECK_FALSE(room.tryRebindSeat(99, white2, now).ok);
+    CHECK(room.hasSeatAwaitingReconnect());
+
+    const SeatRebindInfo rebound = room.tryRebindSeat(42, white2, now);
+    CHECK(rebound.ok);
+    CHECK(rebound.color == 'W');
+    CHECK_FALSE(room.hasSeatAwaitingReconnect());
+    CHECK(room.whiteUser() == "alice");
+    CHECK(room.whiteUserId() == 42);
 }

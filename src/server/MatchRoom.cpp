@@ -60,12 +60,15 @@ bool MatchRoom::sessionTicketsRequired() const {
 }
 
 void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                            int whiteRating, ConnectionHdl black,
-                            const std::string& blackUser, int blackRating) {
+                            std::int64_t whiteUserId, int whiteRating,
+                            ConnectionHdl black, const std::string& blackUser,
+                            std::int64_t blackUserId, int blackRating) {
     white_ = white;
     black_ = black;
     whiteUser_ = whiteUser;
     blackUser_ = blackUser;
+    whiteUserId_ = whiteUserId;
+    blackUserId_ = blackUserId;
     whiteRating_ = whiteRating;
     blackRating_ = blackRating;
     whiteConnected_ = true;
@@ -107,6 +110,14 @@ const std::string& MatchRoom::whiteUser() const {
 
 const std::string& MatchRoom::blackUser() const {
     return blackUser_;
+}
+
+std::int64_t MatchRoom::whiteUserId() const {
+    return whiteUserId_;
+}
+
+std::int64_t MatchRoom::blackUserId() const {
+    return blackUserId_;
 }
 
 int MatchRoom::whiteRating() const {
@@ -178,14 +189,14 @@ MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
     return MarkDisconnectResult::NotASeat;
 }
 
-SeatRebindInfo MatchRoom::tryRebindSeat(const std::string& username,
-                                        ConnectionHdl newHdl, TimePoint now) {
+SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHdl,
+                                        TimePoint now) {
     SeatRebindInfo info;
-    if (username.empty()) {
+    if (userId <= 0) {
         return info;
     }
 
-    if (whiteDeadline_.has_value() && whiteUser_ == username) {
+    if (whiteDeadline_.has_value() && whiteUserId_ == userId) {
         if (now >= *whiteDeadline_) {
             return info;
         }
@@ -202,7 +213,7 @@ SeatRebindInfo MatchRoom::tryRebindSeat(const std::string& username,
         return info;
     }
 
-    if (blackDeadline_.has_value() && blackUser_ == username) {
+    if (blackDeadline_.has_value() && blackUserId_ == userId) {
         if (now >= *blackDeadline_) {
             return info;
         }

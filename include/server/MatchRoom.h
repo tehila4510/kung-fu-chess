@@ -22,6 +22,7 @@ class Logger;
 #include <websocketpp/common/connection_hdl.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -62,6 +63,8 @@ private:
     ConnectionHdl black_;
     std::string whiteUser_;
     std::string blackUser_;
+    std::int64_t whiteUserId_ = 0;
+    std::int64_t blackUserId_ = 0;
     int whiteRating_ = 0;
     int blackRating_ = 0;
     bool whiteConnected_ = false;
@@ -89,8 +92,9 @@ public:
     bool sessionTicketsRequired() const;
 
     void seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                     int whiteRating, ConnectionHdl black,
-                     const std::string& blackUser, int blackRating);
+                     std::int64_t whiteUserId, int whiteRating,
+                     ConnectionHdl black, const std::string& blackUser,
+                     std::int64_t blackUserId, int blackRating);
     ConnectionHdl whiteHdl() const;
     ConnectionHdl blackHdl() const;
     bool hasWhite() const;
@@ -99,6 +103,8 @@ public:
     bool isBlackConnected() const;
     const std::string& whiteUser() const;
     const std::string& blackUser() const;
+    std::int64_t whiteUserId() const;
+    std::int64_t blackUserId() const;
     int whiteRating() const;
     int blackRating() const;
 
@@ -109,7 +115,7 @@ public:
 
     bool hasSeatAwaitingReconnect() const;
     MarkDisconnectResult markDisconnected(ConnectionHdl hdl, TimePoint now);
-    SeatRebindInfo tryRebindSeat(const std::string& username, ConnectionHdl newHdl,
+    SeatRebindInfo tryRebindSeat(std::int64_t userId, ConnectionHdl newHdl,
                                  TimePoint now);
 
     // Remaining connected seat during a single soft-disconnect; '?' / empty if none.

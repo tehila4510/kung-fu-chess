@@ -89,7 +89,8 @@ include/
 > `GameEvent::timeMs` is stamped from `GameEngine::elapsedMs()` in the graphics app only.
 > Seated disconnect: 20s soft-disconnect on `MatchRoom` (`AwaitingReconnect`); opponent countdown via
 > `opponent_disconnected` / `opponent_reconnected`; moves rejected with `awaiting_reconnect` until rebind
-> or timeout. Timeout → `GameSession::endGame` → `GameEnded(disconnect_timeout)` for ELO. Graphics
+> (by seat `userId`; username is display-only) or timeout. Timeout → `GameSession::endGame` →
+> `GameEnded(disconnect_timeout)` for ELO. Graphics
 > auto-reconnects with retained shell AUTH credentials (`RemoteStateSource` `Reconnecting` phase).
 > Activity logging: shared `util/Logger` (`LogLevel` Info/Warn/Error) appends
 > `[timestamp] [LEVEL] [component] message` to `logs/server.log` (`WebSocketServer`) and

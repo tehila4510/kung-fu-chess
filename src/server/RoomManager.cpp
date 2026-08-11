@@ -248,8 +248,9 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
 
     auto room =
         std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
-    room->seatPlayers(white, whiteClient->username, whiteClient->rating, black,
-                      blackClient->username, blackClient->rating);
+    room->seatPlayers(white, whiteClient->username, whiteClient->userId,
+                      whiteClient->rating, black, blackClient->username,
+                      blackClient->userId, blackClient->rating);
     room->setSessionTicketsRequired(issueTickets);
 
     registry_.setSeated(white, matchId, 'W');
@@ -648,9 +649,9 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
 RebindOutcome RoomManager::tryRebind(const std::string& username,
                                      ConnectionHdl hdl, int rating,
                                      std::int64_t userId) {
-    // Username/room soft-disconnect only — never enqueue or touch matchmaking.
+    // Soft-disconnect rebind by userId — never enqueue or touch matchmaking.
     RebindOutcome outcome;
-    if (username.empty()) {
+    if (username.empty() || userId <= 0) {
         return outcome;
     }
 
@@ -660,7 +661,7 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         if (!room.hasSeatAwaitingReconnect()) {
             continue;
         }
-        const SeatRebindInfo seat = room.tryRebindSeat(username, hdl, now);
+        const SeatRebindInfo seat = room.tryRebindSeat(userId, hdl, now);
         if (!seat.ok) {
             continue;
         }
