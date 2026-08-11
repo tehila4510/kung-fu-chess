@@ -92,43 +92,86 @@ void RoomManager::logInfo(const std::string& component,
     }
 }
 
+OutboundMessage RoomManager::toUser(ConnectionHdl hdl,
+                                    std::string payload) const {
+    const ClientConn* client = registry_.getClient(hdl);
+    return OutboundMessage{client != nullptr ? client->userId : 0,
+                           std::move(payload)};
+}
+
+OutboundMessage RoomManager::toUserId(std::int64_t userId,
+                                      std::string payload) const {
+    return OutboundMessage{userId, std::move(payload)};
+}
+
+void RoomManager::clearSeatUser(std::int64_t userId) {
+    if (userId <= 0) {
+        return;
+    }
+    const auto hdl = registry_.hdlForUserId(userId);
+    if (hdl.has_value()) {
+        registry_.clearSeat(*hdl);
+    }
+}
+
+ClientConn* RoomManager::clientForUserId(std::int64_t userId) {
+    if (userId <= 0) {
+        return nullptr;
+    }
+    const auto hdl = registry_.hdlForUserId(userId);
+    if (!hdl.has_value()) {
+        return nullptr;
+    }
+    return registry_.getClient(*hdl);
+}
+
+const ClientConn* RoomManager::clientForUserId(std::int64_t userId) const {
+    if (userId <= 0) {
+        return nullptr;
+    }
+    const auto hdl = registry_.hdlForUserId(userId);
+    if (!hdl.has_value()) {
+        return nullptr;
+    }
+    return registry_.getClient(*hdl);
+}
+
 void RoomManager::appendBroadcast(const MatchRoom& room,
                                   const std::string& payload,
                                   std::vector<OutboundMessage>& out) const {
-    if (room.isWhiteConnected()) {
-        out.push_back(OutboundMessage{room.whiteHdl(), payload});
+    if (room.isWhiteConnected() && room.whiteUserId() > 0) {
+        out.push_back(toUserId(room.whiteUserId(), payload));
     }
-    if (room.isBlackConnected()) {
-        out.push_back(OutboundMessage{room.blackHdl(), payload});
+    if (room.isBlackConnected() && room.blackUserId() > 0) {
+        out.push_back(toUserId(room.blackUserId(), payload));
     }
-    for (const ConnectionHdl& spectator : room.spectators()) {
-        if (registry_.getClient(spectator) != nullptr) {
-            out.push_back(OutboundMessage{spectator, payload});
+    for (const std::int64_t spectatorId : room.spectators()) {
+        if (clientForUserId(spectatorId) != nullptr) {
+            out.push_back(toUserId(spectatorId, payload));
         }
     }
 }
 
 void RoomManager::clearConnectedSeats(MatchRoom& room) {
     if (room.isWhiteConnected()) {
-        registry_.clearSeat(room.whiteHdl());
+        clearSeatUser(room.whiteUserId());
     }
     if (room.isBlackConnected()) {
-        registry_.clearSeat(room.blackHdl());
+        clearSeatUser(room.blackUserId());
     }
 }
 
 void RoomManager::detachSpectators(MatchRoom& room,
                                    std::vector<OutboundMessage>* out) {
-    for (const ConnectionHdl& hdl : room.spectators()) {
-        ClientConn* client = registry_.getClient(hdl);
-        if (client == nullptr) {
+    for (const std::int64_t spectatorId : room.spectators()) {
+        if (clientForUserId(spectatorId) == nullptr) {
             continue;
         }
         if (out != nullptr) {
             out->push_back(
-                OutboundMessage{hdl, protocol::serializeErrorJson("match_gone")});
+                toUserId(spectatorId, protocol::serializeErrorJson("match_gone")));
         }
-        registry_.clearSeat(hdl);
+        clearSeatUser(spectatorId);
     }
     room.clearSpectators();
 }
@@ -189,13 +232,13 @@ std::string RoomManager::rejectIfNotAuthenticatedForRoom(
 void RoomManager::syncConnectedSeatRatings(const MatchRoom& room, int whiteRating,
                                            int blackRating) {
     if (room.isWhiteConnected()) {
-        ClientConn* white = registry_.getClient(room.whiteHdl());
+        ClientConn* white = clientForUserId(room.whiteUserId());
         if (white != nullptr) {
             white->rating = whiteRating;
         }
     }
     if (room.isBlackConnected()) {
-        ClientConn* black = registry_.getClient(room.blackHdl());
+        ClientConn* black = clientForUserId(room.blackUserId());
         if (black != nullptr) {
             black->rating = blackRating;
         }
@@ -248,8 +291,8 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
 
     auto room =
         std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
-    room->seatPlayers(white, whiteClient->username, whiteClient->userId,
-                      whiteClient->rating, black, blackClient->username,
+    room->seatPlayers(whiteClient->username, whiteClient->userId,
+                      whiteClient->rating, blackClient->username,
                       blackClient->userId, blackClient->rating);
     room->setSessionTicketsRequired(issueTickets);
 
@@ -279,10 +322,10 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
         room->session().engine(), events, "ok", "welcome");
     const std::string stateB = protocol::serializeGameStateJson(
         room->session().engine(), events, "ok", "welcome");
-    out.push_back(OutboundMessage{white, welcomeW});
-    out.push_back(OutboundMessage{white, stateW});
-    out.push_back(OutboundMessage{black, welcomeB});
-    out.push_back(OutboundMessage{black, stateB});
+    out.push_back(toUserId(whiteClient->userId, welcomeW));
+    out.push_back(toUserId(whiteClient->userId, stateW));
+    out.push_back(toUserId(blackClient->userId, welcomeB));
+    out.push_back(toUserId(blackClient->userId, stateB));
 
     {
         std::ostringstream oss;
@@ -340,7 +383,7 @@ RoomCommandResult RoomManager::createWaitingRoom(
     registry_.setWaitingInRoom(hdl, code);
 
     result.messages.push_back(
-        OutboundMessage{hdl, protocol::serializeRoomWaitingJson(code)});
+        toUser(hdl, protocol::serializeRoomWaitingJson(code)));
     {
         std::ostringstream oss;
         oss << "Room " << code << " waiting (host " << client->username << ")";
@@ -380,15 +423,15 @@ RoomCommandResult RoomManager::joinWaitingRoom(ConnectionHdl hdl,
 
         MatchRoom& room = *roomIt->second;
         registry_.setViewer(hdl, client->username, client->rating, room.matchId());
-        room.addSpectator(hdl);
+        room.addSpectator(client->userId);
 
-        result.messages.push_back(OutboundMessage{
+        result.messages.push_back(toUser(
             hdl, protocol::serializeWelcomeJson(
                      '?', room.whiteUser(), room.whiteRating(), room.blackUser(),
-                     room.blackRating())});
-        result.messages.push_back(OutboundMessage{
+                     room.blackRating())));
+        result.messages.push_back(toUser(
             hdl, protocol::serializeGameStateJson(room.session().engine(), {},
-                                                  "ok", "spectate")});
+                                                  "ok", "spectate")));
         {
             std::ostringstream oss;
             oss << "Viewer " << client->username << " joined match "
@@ -455,7 +498,7 @@ RoomCommandResult RoomManager::cancelWaitingRoom(ConnectionHdl hdl) {
     waitingByCode_.erase(waitingIt);
     registry_.setAuthenticatedFromWaiting(hdl);
     result.messages.push_back(
-        OutboundMessage{hdl, protocol::serializeRoomLeftJson()});
+        toUser(hdl, protocol::serializeRoomLeftJson()));
     logInfo("Room", "Room " + erasedCode + " cancelled by host");
     return result;
 }
@@ -478,7 +521,11 @@ void RoomManager::removeSpectator(int matchId, ConnectionHdl hdl) {
     if (roomIt == rooms_.end()) {
         return;
     }
-    roomIt->second->removeSpectator(hdl);
+    const ClientConn* client = registry_.getClient(hdl);
+    if (client == nullptr) {
+        return;
+    }
+    roomIt->second->removeSpectator(client->userId);
 }
 
 RoomCommandResult RoomManager::leaveSpectator(ConnectionHdl hdl) {
@@ -491,6 +538,7 @@ RoomCommandResult RoomManager::leaveSpectator(ConnectionHdl hdl) {
     }
 
     const int matchId = client->matchId;
+    const std::int64_t userId = client->userId;
     auto roomIt = rooms_.find(matchId);
     if (roomIt == rooms_.end()) {
         registry_.clearSeat(hdl);
@@ -498,10 +546,9 @@ RoomCommandResult RoomManager::leaveSpectator(ConnectionHdl hdl) {
         return result;
     }
 
-    roomIt->second->removeSpectator(hdl);
+    roomIt->second->removeSpectator(userId);
     registry_.clearSeat(hdl);
-    result.messages.push_back(
-        OutboundMessage{hdl, protocol::serializeRoomLeftJson()});
+    result.messages.push_back(toUserId(userId, protocol::serializeRoomLeftJson()));
     logInfo("Spectator", "Viewer left match " + std::to_string(matchId));
     return result;
 }
@@ -548,23 +595,23 @@ RoomCommandResult RoomManager::resignSeat(ConnectionHdl hdl) {
     const std::string stateSpectator =
         serializeMatchState(room, events, "ok", "player_resigned");
 
-    result.messages.push_back(OutboundMessage{hdl, stateYou});
+    result.messages.push_back(toUser(hdl, stateYou));
 
     const bool resignerIsWhite = resignColor == 'W';
     if (resignerIsWhite) {
         if (room.isBlackConnected()) {
             result.messages.push_back(
-                OutboundMessage{room.blackHdl(), stateOpponent});
+                toUserId(room.blackUserId(), stateOpponent));
         }
     } else if (room.isWhiteConnected()) {
         result.messages.push_back(
-            OutboundMessage{room.whiteHdl(), stateOpponent});
+            toUserId(room.whiteUserId(), stateOpponent));
     }
 
-    for (const ConnectionHdl& spectator : room.spectators()) {
-        if (registry_.getClient(spectator) != nullptr) {
+    for (const std::int64_t spectatorId : room.spectators()) {
+        if (clientForUserId(spectatorId) != nullptr) {
             result.messages.push_back(
-                OutboundMessage{spectator, stateSpectator});
+                toUserId(spectatorId, stateSpectator));
         }
     }
 
@@ -587,23 +634,25 @@ std::vector<OutboundMessage> RoomManager::tearDownMatch(
     }
     MatchRoom& room = *roomIt->second;
 
-    auto resetOpponent = [this, &exceptHdl, &out](bool connected, ConnectionHdl other) {
-        if (!connected) {
+    const ClientConn* exceptClient = registry_.getClient(exceptHdl);
+    const std::int64_t exceptUserId =
+        exceptClient != nullptr ? exceptClient->userId : 0;
+
+    auto resetOpponent = [this, exceptUserId, &out](bool connected,
+                                                    std::int64_t otherUserId) {
+        if (!connected || otherUserId <= 0 || otherUserId == exceptUserId) {
             return;
         }
-        if (sameConnection(other, exceptHdl)) {
+        if (clientForUserId(otherUserId) == nullptr) {
             return;
         }
-        if (registry_.getClient(other) == nullptr) {
-            return;
-        }
-        out.push_back(OutboundMessage{
-            other, protocol::serializeErrorJson("opponent_disconnected")});
-        registry_.clearSeat(other);
+        out.push_back(toUserId(
+            otherUserId, protocol::serializeErrorJson("opponent_disconnected")));
+        clearSeatUser(otherUserId);
     };
 
-    resetOpponent(room.isWhiteConnected(), room.whiteHdl());
-    resetOpponent(room.isBlackConnected(), room.blackHdl());
+    resetOpponent(room.isWhiteConnected(), room.whiteUserId());
+    resetOpponent(room.isBlackConnected(), room.blackUserId());
     eraseRoom(matchId, &out);
     return out;
 }
@@ -625,7 +674,9 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
         return outcome;
     }
 
-    const MarkDisconnectResult marked = room.markDisconnected(hdl, now);
+    const ClientConn* client = registry_.getClient(hdl);
+    const std::int64_t userId = client != nullptr ? client->userId : 0;
+    const MarkDisconnectResult marked = room.markDisconnected(userId, now);
     if (marked == MarkDisconnectResult::NotASeat) {
         return outcome;
     }
@@ -639,9 +690,9 @@ SoftDisconnectOutcome RoomManager::markSeatDisconnected(int matchId,
     int seconds = 0;
     if (room.takeCountdownAnnouncement(now, seconds) &&
         room.hasRemainingConnected()) {
-        outcome.messages.push_back(OutboundMessage{
-            room.remainingConnectedHdl(),
-            protocol::serializeOpponentDisconnectedJson(seconds)});
+        outcome.messages.push_back(toUserId(
+            room.remainingConnectedUserId(),
+            protocol::serializeOpponentDisconnectedJson(seconds)));
     }
     return outcome;
 }
@@ -661,7 +712,7 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         if (!room.hasSeatAwaitingReconnect()) {
             continue;
         }
-        const SeatRebindInfo seat = room.tryRebindSeat(userId, hdl, now);
+        const SeatRebindInfo seat = room.tryRebindSeat(userId, now);
         if (!seat.ok) {
             continue;
         }
@@ -682,19 +733,21 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
         outcome.ok = true;
         outcome.matchId = room.matchId();
         outcome.color = seat.color;
-        outcome.messages.push_back(OutboundMessage{
-            hdl, protocol::serializeAuthOkJson(username, rating, "player")});
-        outcome.messages.push_back(OutboundMessage{
-            hdl, protocol::serializeWelcomeJson(
-                     seat.color, room.whiteUser(), room.whiteRating(),
-                     room.blackUser(), room.blackRating(), roomId, userId,
-                     ticket)});
-        outcome.messages.push_back(OutboundMessage{
-            hdl, protocol::serializeGameStateJson(room.session().engine(), events,
-                                                  "ok", "rebind")});
-        if (seat.hasOpponent) {
-            outcome.messages.push_back(OutboundMessage{
-                seat.opponentHdl, protocol::serializeOpponentReconnectedJson()});
+        outcome.messages.push_back(
+            toUserId(userId, protocol::serializeAuthOkJson(username, rating,
+                                                          "player")));
+        outcome.messages.push_back(toUserId(
+            userId, protocol::serializeWelcomeJson(
+                        seat.color, room.whiteUser(), room.whiteRating(),
+                        room.blackUser(), room.blackRating(), roomId, userId,
+                        ticket)));
+        outcome.messages.push_back(toUserId(
+            userId, protocol::serializeGameStateJson(room.session().engine(),
+                                                     events, "ok", "rebind")));
+        if (seat.hasOpponent && seat.opponentUserId > 0) {
+            outcome.messages.push_back(toUserId(
+                seat.opponentUserId,
+                protocol::serializeOpponentReconnectedJson()));
         }
         return outcome;
     }
@@ -773,9 +826,9 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
             int seconds = 0;
             if (room.takeCountdownAnnouncement(now, seconds) &&
                 room.hasRemainingConnected()) {
-                out.push_back(OutboundMessage{
-                    room.remainingConnectedHdl(),
-                    protocol::serializeOpponentDisconnectedJson(seconds)});
+                out.push_back(toUserId(
+                    room.remainingConnectedUserId(),
+                    protocol::serializeOpponentDisconnectedJson(seconds)));
             }
         }
 

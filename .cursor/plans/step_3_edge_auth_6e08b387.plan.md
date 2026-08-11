@@ -13,7 +13,7 @@ todos:
     status: completed
   - id: impl-sub3-userid-seats
     content: "IMPLEMENT later (atomic): MatchRoom/RoomManager userId targets + monolith hdl adapter"
-    status: pending
+    status: completed
   - id: impl-sub4-relay-port
     content: "IMPLEMENT later (atomic): IRoomCommandRelay + LocalRelay; seated path through port"
     status: pending

@@ -2,14 +2,6 @@
 
 #include "util/Env.h"
 
-namespace {
-
-bool sameConnection(ConnectionHdl a, ConnectionHdl b) {
-    return !a.owner_before(b) && !b.owner_before(a);
-}
-
-}  // namespace
-
 int MatchRoom::reconnectTimeoutMs() {
     return envOrInt("RECONNECT_TIMEOUT_MS", kDefaultReconnectTimeoutMs);
 }
@@ -59,12 +51,9 @@ bool MatchRoom::sessionTicketsRequired() const {
     return sessionTicketsRequired_;
 }
 
-void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                            std::int64_t whiteUserId, int whiteRating,
-                            ConnectionHdl black, const std::string& blackUser,
+void MatchRoom::seatPlayers(const std::string& whiteUser, std::int64_t whiteUserId,
+                            int whiteRating, const std::string& blackUser,
                             std::int64_t blackUserId, int blackRating) {
-    white_ = white;
-    black_ = black;
     whiteUser_ = whiteUser;
     blackUser_ = blackUser;
     whiteUserId_ = whiteUserId;
@@ -78,14 +67,6 @@ void MatchRoom::seatPlayers(ConnectionHdl white, const std::string& whiteUser,
     lastAnnouncedSeconds_ = -1;
     rating_.setSeat('W', whiteUser);
     rating_.setSeat('B', blackUser);
-}
-
-ConnectionHdl MatchRoom::whiteHdl() const {
-    return white_;
-}
-
-ConnectionHdl MatchRoom::blackHdl() const {
-    return black_;
 }
 
 bool MatchRoom::hasWhite() const {
@@ -128,18 +109,21 @@ int MatchRoom::blackRating() const {
     return blackRating_;
 }
 
-void MatchRoom::addSpectator(ConnectionHdl hdl) {
-    for (const ConnectionHdl& existing : spectators_) {
-        if (sameConnection(existing, hdl)) {
+void MatchRoom::addSpectator(std::int64_t userId) {
+    if (userId <= 0) {
+        return;
+    }
+    for (const std::int64_t existing : spectators_) {
+        if (existing == userId) {
             return;
         }
     }
-    spectators_.push_back(hdl);
+    spectators_.push_back(userId);
 }
 
-bool MatchRoom::removeSpectator(ConnectionHdl hdl) {
+bool MatchRoom::removeSpectator(std::int64_t userId) {
     for (auto it = spectators_.begin(); it != spectators_.end(); ++it) {
-        if (sameConnection(*it, hdl)) {
+        if (*it == userId) {
             spectators_.erase(it);
             return true;
         }
@@ -151,7 +135,7 @@ void MatchRoom::clearSpectators() {
     spectators_.clear();
 }
 
-const std::vector<ConnectionHdl>& MatchRoom::spectators() const {
+const std::vector<std::int64_t>& MatchRoom::spectators() const {
     return spectators_;
 }
 
@@ -159,14 +143,17 @@ bool MatchRoom::hasSeatAwaitingReconnect() const {
     return whiteDeadline_.has_value() || blackDeadline_.has_value();
 }
 
-MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
+MarkDisconnectResult MatchRoom::markDisconnected(std::int64_t userId,
                                                  TimePoint now) {
+    if (userId <= 0) {
+        return MarkDisconnectResult::NotASeat;
+    }
+
     const TimePoint deadline =
         now + std::chrono::milliseconds(reconnectTimeoutMs());
 
-    if (whiteConnected_ && sameConnection(white_, hdl)) {
+    if (whiteConnected_ && whiteUserId_ == userId) {
         whiteConnected_ = false;
-        white_ = ConnectionHdl{};
         whiteDeadline_ = deadline;
         lastAnnouncedSeconds_ = -1;
         if (blackDeadline_.has_value()) {
@@ -175,9 +162,8 @@ MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
         return MarkDisconnectResult::SoftMarked;
     }
 
-    if (blackConnected_ && sameConnection(black_, hdl)) {
+    if (blackConnected_ && blackUserId_ == userId) {
         blackConnected_ = false;
-        black_ = ConnectionHdl{};
         blackDeadline_ = deadline;
         lastAnnouncedSeconds_ = -1;
         if (whiteDeadline_.has_value()) {
@@ -189,8 +175,7 @@ MarkDisconnectResult MatchRoom::markDisconnected(ConnectionHdl hdl,
     return MarkDisconnectResult::NotASeat;
 }
 
-SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHdl,
-                                        TimePoint now) {
+SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, TimePoint now) {
     SeatRebindInfo info;
     if (userId <= 0) {
         return info;
@@ -200,7 +185,6 @@ SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHd
         if (now >= *whiteDeadline_) {
             return info;
         }
-        white_ = newHdl;
         whiteConnected_ = true;
         whiteDeadline_.reset();
         lastAnnouncedSeconds_ = -1;
@@ -208,7 +192,7 @@ SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHd
         info.color = 'W';
         if (blackConnected_) {
             info.hasOpponent = true;
-            info.opponentHdl = black_;
+            info.opponentUserId = blackUserId_;
         }
         return info;
     }
@@ -217,7 +201,6 @@ SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHd
         if (now >= *blackDeadline_) {
             return info;
         }
-        black_ = newHdl;
         blackConnected_ = true;
         blackDeadline_.reset();
         lastAnnouncedSeconds_ = -1;
@@ -225,7 +208,7 @@ SeatRebindInfo MatchRoom::tryRebindSeat(std::int64_t userId, ConnectionHdl newHd
         info.color = 'B';
         if (whiteConnected_) {
             info.hasOpponent = true;
-            info.opponentHdl = white_;
+            info.opponentUserId = whiteUserId_;
         }
         return info;
     }
@@ -243,14 +226,14 @@ char MatchRoom::remainingConnectedColor() const {
     return '?';
 }
 
-ConnectionHdl MatchRoom::remainingConnectedHdl() const {
+std::int64_t MatchRoom::remainingConnectedUserId() const {
     if (whiteConnected_ && !blackConnected_) {
-        return white_;
+        return whiteUserId_;
     }
     if (blackConnected_ && !whiteConnected_) {
-        return black_;
+        return blackUserId_;
     }
-    return ConnectionHdl{};
+    return 0;
 }
 
 bool MatchRoom::hasRemainingConnected() const {

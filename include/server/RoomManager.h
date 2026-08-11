@@ -23,7 +23,9 @@ class Logger;
 struct GameEvent;
 
 struct OutboundMessage {
-    ConnectionHdl hdl;
+    // Monolith adapter (WebSocketServer::sendAll) maps userId → ConnectionHdl
+    // via ConnectionRegistry. Edge/Auth relay will publish by userId/roomId.
+    std::int64_t userId = 0;
     std::string payload;
 };
 
@@ -76,6 +78,12 @@ class RoomManager {
     std::unordered_map<int, std::string> matchIdToCode_;
 
     void logInfo(const std::string& component, const std::string& message) const;
+
+    OutboundMessage toUser(ConnectionHdl hdl, std::string payload) const;
+    OutboundMessage toUserId(std::int64_t userId, std::string payload) const;
+    void clearSeatUser(std::int64_t userId);
+    ClientConn* clientForUserId(std::int64_t userId);
+    const ClientConn* clientForUserId(std::int64_t userId) const;
 
     void appendBroadcast(const MatchRoom& room, const std::string& payload,
                          std::vector<OutboundMessage>& out) const;

@@ -1,16 +1,6 @@
 #ifndef MATCH_ROOM_H
 #define MATCH_ROOM_H
 
-#ifndef ASIO_STANDALONE
-#define ASIO_STANDALONE
-#endif
-#ifndef _WEBSOCKETPP_CPP11_STL_
-#define _WEBSOCKETPP_CPP11_STL_
-#endif
-#ifndef _WEBSOCKETPP_CPP11_THREAD_
-#define _WEBSOCKETPP_CPP11_THREAD_
-#endif
-
 #include "auth/UserService.h"
 #include "bus/MoveLogSubscriber.h"
 #include "bus/RatingSubscriber.h"
@@ -19,15 +9,11 @@
 
 class Logger;
 
-#include <websocketpp/common/connection_hdl.hpp>
-
 #include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
-
-using ConnectionHdl = websocketpp::connection_hdl;
 
 enum class MarkDisconnectResult {
     SoftMarked,
@@ -38,11 +24,12 @@ enum class MarkDisconnectResult {
 struct SeatRebindInfo {
     bool ok = false;
     char color = '?';
-    ConnectionHdl opponentHdl;
+    std::int64_t opponentUserId = 0;
     bool hasOpponent = false;
 };
 
 // One live match: owns GameSession + per-match RatingSubscriber.
+// Seat/spectator identity is userId (not ConnectionHdl) for Edge/Auth split.
 class MatchRoom {
 public:
     using TimePoint = std::chrono::steady_clock::time_point;
@@ -59,8 +46,6 @@ private:
     MoveLogSubscriber* moveLog_ = nullptr;
     SoundSubscriber* sound_ = nullptr;
 
-    ConnectionHdl white_;
-    ConnectionHdl black_;
     std::string whiteUser_;
     std::string blackUser_;
     std::int64_t whiteUserId_ = 0;
@@ -73,7 +58,7 @@ private:
     std::optional<TimePoint> blackDeadline_;
     int lastAnnouncedSeconds_ = -1;
     // Read-only watchers — never used by soft-disconnect / rebind / resign.
-    std::vector<ConnectionHdl> spectators_;
+    std::vector<std::int64_t> spectators_;
     // PLAY seats require BIND_ROOM; private rooms do not (until Step 3).
     bool sessionTicketsRequired_ = false;
 
@@ -91,12 +76,9 @@ public:
     void setSessionTicketsRequired(bool required);
     bool sessionTicketsRequired() const;
 
-    void seatPlayers(ConnectionHdl white, const std::string& whiteUser,
-                     std::int64_t whiteUserId, int whiteRating,
-                     ConnectionHdl black, const std::string& blackUser,
+    void seatPlayers(const std::string& whiteUser, std::int64_t whiteUserId,
+                     int whiteRating, const std::string& blackUser,
                      std::int64_t blackUserId, int blackRating);
-    ConnectionHdl whiteHdl() const;
-    ConnectionHdl blackHdl() const;
     bool hasWhite() const;
     bool hasBlack() const;
     bool isWhiteConnected() const;
@@ -108,19 +90,18 @@ public:
     int whiteRating() const;
     int blackRating() const;
 
-    void addSpectator(ConnectionHdl hdl);
-    bool removeSpectator(ConnectionHdl hdl);
+    void addSpectator(std::int64_t userId);
+    bool removeSpectator(std::int64_t userId);
     void clearSpectators();
-    const std::vector<ConnectionHdl>& spectators() const;
+    const std::vector<std::int64_t>& spectators() const;
 
     bool hasSeatAwaitingReconnect() const;
-    MarkDisconnectResult markDisconnected(ConnectionHdl hdl, TimePoint now);
-    SeatRebindInfo tryRebindSeat(std::int64_t userId, ConnectionHdl newHdl,
-                                 TimePoint now);
+    MarkDisconnectResult markDisconnected(std::int64_t userId, TimePoint now);
+    SeatRebindInfo tryRebindSeat(std::int64_t userId, TimePoint now);
 
-    // Remaining connected seat during a single soft-disconnect; '?' / empty if none.
+    // Remaining connected seat during a single soft-disconnect; '?' / 0 if none.
     char remainingConnectedColor() const;
-    ConnectionHdl remainingConnectedHdl() const;
+    std::int64_t remainingConnectedUserId() const;
     bool hasRemainingConnected() const;
 
     // Floored whole seconds left on the active reconnect deadline; nullopt if none.

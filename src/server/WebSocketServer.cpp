@@ -165,7 +165,14 @@ void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
 
 void WebSocketServer::sendAll(const std::vector<OutboundMessage>& messages) {
     for (const OutboundMessage& message : messages) {
-        sendJson(message.hdl, message.payload);
+        if (message.userId <= 0) {
+            continue;
+        }
+        const auto hdl = registry_.hdlForUserId(message.userId);
+        if (!hdl.has_value()) {
+            continue;
+        }
+        sendJson(*hdl, message.payload);
     }
 }
 

@@ -55,14 +55,10 @@ bool payloadHasKind(const std::vector<OutboundMessage>& messages,
     return false;
 }
 
-bool sameHdl(ConnectionHdl a, ConnectionHdl b) {
-    return !a.owner_before(b) && !b.owner_before(a);
-}
-
 bool messagesContainFor(const std::vector<OutboundMessage>& messages,
-                        ConnectionHdl hdl, protocol::RemoteMessageKind kind) {
+                        std::int64_t userId, protocol::RemoteMessageKind kind) {
     for (const auto& message : messages) {
-        if (!sameHdl(message.hdl, hdl)) {
+        if (message.userId != userId) {
             continue;
         }
         if (protocol::deserializeRemoteMessage(message.payload).kind == kind) {
@@ -357,7 +353,7 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
         CHECK(moved.errorReason.empty());
-        CHECK(messagesContainFor(moved.messages, f.third,
+        CHECK(messagesContainFor(moved.messages, 3,
                                  protocol::RemoteMessageKind::State));
     }
 
@@ -380,10 +376,10 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         const SoftDisconnectOutcome both = f.rooms.markSeatDisconnected(
             matchId, f.guest, std::chrono::steady_clock::now());
         CHECK(both.kind == SoftDisconnectOutcome::Kind::DoubleDisconnect);
-        CHECK(messagesContainFor(both.messages, f.third,
+        CHECK(messagesContainFor(both.messages, 3,
                                  protocol::RemoteMessageKind::Error));
         for (const auto& message : both.messages) {
-            if (sameHdl(message.hdl, f.third)) {
+            if (message.userId == 3) {
                 CHECK(protocol::deserializeRemoteMessage(message.payload).reason ==
                       "match_gone");
             }
@@ -396,15 +392,15 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         const SoftDisconnectOutcome soft = f.rooms.markSeatDisconnected(
             matchId, f.host, std::chrono::steady_clock::now());
         CHECK(soft.kind == SoftDisconnectOutcome::Kind::SoftMarked);
-        CHECK(messagesContainFor(soft.messages, f.guest,
+        CHECK(messagesContainFor(soft.messages, 2,
                                  protocol::RemoteMessageKind::OpponentDisconnected));
         CHECK_FALSE(messagesContainFor(
-            soft.messages, f.third,
+            soft.messages, 3,
             protocol::RemoteMessageKind::OpponentDisconnected));
 
         const auto tickMsgs = f.rooms.tickAll(16);
         CHECK_FALSE(messagesContainFor(
-            tickMsgs, f.third,
+            tickMsgs, 3,
             protocol::RemoteMessageKind::OpponentDisconnected));
     }
 
@@ -421,7 +417,7 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         bool spectatorGotTimeoutState = false;
         bool spectatorGotMatchGone = false;
         for (const auto& message : msgs) {
-            if (!sameHdl(message.hdl, f.third)) {
+            if (message.userId != 3) {
                 continue;
             }
             const protocol::RemoteMessage parsed =
@@ -445,11 +441,11 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
         CHECK(moved.errorReason.empty());
-        CHECK_FALSE(messagesContainFor(moved.messages, f.third,
+        CHECK_FALSE(messagesContainFor(moved.messages, 3,
                                        protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.host,
+        CHECK(messagesContainFor(moved.messages, 1,
                                  protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.guest,
+        CHECK(messagesContainFor(moved.messages, 2,
                                  protocol::RemoteMessageKind::State));
     }
 }
@@ -476,9 +472,9 @@ TEST_CASE("RoomManager spectator join edge cases") {
 
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
-        CHECK(messagesContainFor(moved.messages, f.third,
+        CHECK(messagesContainFor(moved.messages, 3,
                                  protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.fourth,
+        CHECK(messagesContainFor(moved.messages, 4,
                                  protocol::RemoteMessageKind::State));
     }
 
@@ -490,7 +486,7 @@ TEST_CASE("RoomManager spectator join edge cases") {
 
         const RoomCommandResult left = f.rooms.leaveSpectator(f.third);
         CHECK(left.errorReason.empty());
-        CHECK(messagesContainFor(left.messages, f.third,
+        CHECK(messagesContainFor(left.messages, 3,
                                  protocol::RemoteMessageKind::RoomLeft));
         CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
         CHECK(f.registry.getClient(f.third)->matchId == -1);
@@ -502,9 +498,9 @@ TEST_CASE("RoomManager spectator join edge cases") {
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
         CHECK(moved.errorReason.empty());
-        CHECK_FALSE(messagesContainFor(moved.messages, f.third,
+        CHECK_FALSE(messagesContainFor(moved.messages, 3,
                                        protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.fourth,
+        CHECK(messagesContainFor(moved.messages, 4,
                                  protocol::RemoteMessageKind::State));
     }
 
@@ -631,11 +627,11 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
         CHECK(moved.errorReason.empty());
-        CHECK(messagesContainFor(moved.messages, f.third,
+        CHECK(messagesContainFor(moved.messages, 3,
                                  protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.fourth,
+        CHECK(messagesContainFor(moved.messages, 4,
                                  protocol::RemoteMessageKind::State));
-        CHECK(messagesContainFor(moved.messages, f.fifth,
+        CHECK(messagesContainFor(moved.messages, 5,
                                  protocol::RemoteMessageKind::State));
     }
 
@@ -656,7 +652,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
         const auto msgs = f.rooms.tickAll(16);
-        CHECK(messagesContainFor(msgs, f.third,
+        CHECK(messagesContainFor(msgs, 3,
                                  protocol::RemoteMessageKind::Error));
         CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
         CHECK(f.rooms.createWaitingRoom(f.third, "fresh").errorReason.empty());
@@ -694,7 +690,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
         const RebindOutcome rebound = f.rooms.tryRebind("alice", host2, 1500, 1);
         CHECK(rebound.ok);
         CHECK(rebound.color == 'W');
-        CHECK(messagesContainFor(rebound.messages, f.guest,
+        CHECK(messagesContainFor(rebound.messages, 2,
                                  protocol::RemoteMessageKind::OpponentReconnected));
         CHECK(f.rooms.handleSeatedCommand(f.guest, "BMd7d5").errorReason.empty());
     }
@@ -766,10 +762,10 @@ TEST_CASE("RoomManager normal game over tears down room") {
         CHECK(f.registry.getClient(f.guest)->matchId == -1);
         CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
         CHECK(f.registry.getClient(f.third)->matchId == -1);
-        CHECK(messagesContainFor(result.messages, f.third,
+        CHECK(messagesContainFor(result.messages, 3,
                                  protocol::RemoteMessageKind::Error));
         for (const auto& message : result.messages) {
-            if (sameHdl(message.hdl, f.third)) {
+            if (message.userId == 3) {
                 const protocol::RemoteMessage parsed =
                     protocol::deserializeRemoteMessage(message.payload);
                 if (parsed.kind == protocol::RemoteMessageKind::Error) {
@@ -853,19 +849,19 @@ TEST_CASE("RoomManager seated resign tears down match") {
             if (parsed.kind == protocol::RemoteMessageKind::OpponentDisconnected) {
                 sawOpponentDisconnected = true;
             }
-            if (sameHdl(message.hdl, f.host) &&
+            if (message.userId == 1 &&
                 parsed.kind == protocol::RemoteMessageKind::State) {
                 CHECK(parsed.state.reason == "you_resigned");
                 CHECK(parsed.state.gameOver);
                 sawYouResigned = true;
             }
-            if (sameHdl(message.hdl, f.guest) &&
+            if (message.userId == 2 &&
                 parsed.kind == protocol::RemoteMessageKind::State) {
                 CHECK(parsed.state.reason == "opponent_resigned");
                 CHECK(parsed.state.gameOver);
                 sawOpponentResigned = true;
             }
-            if (sameHdl(message.hdl, f.third)) {
+            if (message.userId == 3) {
                 if (parsed.kind == protocol::RemoteMessageKind::State &&
                     parsed.state.reason == "player_resigned") {
                     sawPlayerResigned = true;
@@ -897,7 +893,7 @@ TEST_CASE("RoomManager seated resign tears down match") {
 
         bool sawRatings = false;
         for (const auto& message : result.messages) {
-            if (!sameHdl(message.hdl, f.host)) {
+            if (message.userId != 1) {
                 continue;
             }
             const protocol::RemoteMessage parsed =
@@ -927,7 +923,7 @@ TEST_CASE("RoomManager seated resign tears down match") {
         CHECK(result.errorReason.empty());
         bool sawYou = false;
         for (const auto& message : result.messages) {
-            if (!sameHdl(message.hdl, f.guest)) {
+            if (message.userId != 2) {
                 continue;
             }
             const protocol::RemoteMessage parsed =
