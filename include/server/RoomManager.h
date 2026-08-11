@@ -6,6 +6,8 @@
 #include "bus/SoundSubscriber.h"
 #include "server/ConnectionRegistry.h"
 #include "server/MatchRoom.h"
+#include "server/redis/IGameAllocator.h"
+#include "server/redis/IRoutingStore.h"
 #include "server/redis/SessionTicketService.h"
 
 #include <chrono>
@@ -62,6 +64,8 @@ class RoomManager {
     ConnectionRegistry& registry_;
     UserService& users_;
     SessionTicketService& tickets_;
+    IRoutingStore& routing_;
+    IGameAllocator& allocator_;
     Logger* logger_ = nullptr;
     MoveLogSubscriber moveLog_;
     SoundSubscriber sound_;
@@ -91,7 +95,8 @@ class RoomManager {
 
 public:
     RoomManager(ConnectionRegistry& registry, UserService& users,
-                SessionTicketService& tickets, std::ostream& moveLogOut,
+                SessionTicketService& tickets, IRoutingStore& routing,
+                IGameAllocator& allocator, std::ostream& moveLogOut,
                 std::string soundsDir, std::ostream& soundOut,
                 Logger* logger = nullptr);
 

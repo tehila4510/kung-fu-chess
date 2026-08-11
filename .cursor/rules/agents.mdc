@@ -61,7 +61,7 @@ include/
 ├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
 ├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, WebSocketServer
-├── server/redis/ Step 2 ports (IRoutingStore, IMatchmakingQueue, ISessionTicketStore, IGameAllocator) + in-memory fakes + GameAllocator; Redis-backed impls in later slices
+├── server/redis/ Step 2: ports + in-memory fakes + GameAllocator; production `RedisClient`/`RedisRoutingStore` (hiredis); matchmaking Redis queue in later slice
 ├── util/        Logger; Env; BlockingWorkQueue (blocking hiredis/bcrypt/DB workers — Asio completion posting in later slices)
 ├── App.h        Composition root (console)
 ```
@@ -96,10 +96,12 @@ include/
 > `logs/client.log` (`client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
 > Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`) —
 > `server_main` / `client_main` load root `.env` (template: `.env.example`) for
-> infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DATABASE_URL` / log paths /
-> `SOUNDS_DIR`) and tunables (`ELO_WINDOW` / `MATCH_QUEUE_TIMEOUT_MS` /
-> `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` / `BCRYPT_WORK_FACTOR` / `ELO_K` /
-> `ELO_INITIAL_RATING`).
+> infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `USERS_DATABASE_URL` /
+> `REDIS_URL` / `CONTAINER_ID` / log paths / `SOUNDS_DIR`), session tickets
+> (`SESSION_TICKET_SECRET` required / `SESSION_TICKET_TTL_S` /
+> `SESSION_TICKET_USED_TTL_S`), and tunables (`ELO_WINDOW` /
+> `MATCH_QUEUE_TIMEOUT_MS` / `RECONNECT_TIMEOUT_MS` / `AUTH_TIMEOUT_MS` /
+> `BCRYPT_WORK_FACTOR` / `ELO_K` / `ELO_INITIAL_RATING`).
 >
 > **Convention:** In similar cases (new ports, paths, timeouts, auth/ELO knobs),
 > **use Env** — do not introduce bare hardcoded `constexpr` for ops/tunables.
@@ -127,7 +129,7 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 | Protocol | `CommandParser`, `StateSerializer`, `Algebraic` | Wire text/JSON ↔ engine calls; AUTH JSON helpers; `welcome` may include `roomId`/`userId`/`sessionTicket`; client `BIND_ROOM <roomId> <ticket>` before seated moves on PLAY seats |
 | Auth | `AuthController`, `UserService`, `IUserRepository` / `PostgresUserRepository`, `PasswordHasher`, `Elo` | AUTH wire → service → PostgreSQL Master via repository port; bcrypt hashes + ELO (server only). `users` table: `username` TEXT PK; `user_id BIGSERIAL NOT NULL` with unique index `users_user_id_uidx` (stable id for Redis matchmaking / routing); `AuthResult` / `ClientConn` carry `userId` |
 | Server | `GameSession`, `MatchRoom`, `MatchQueue`, `ConnectionRegistry`, `MatchCoordinator`, `RoomManager`, `WebSocketServer` | Network host; AUTH → PLAY or CREATE_ROOM/JOIN_ROOM/LEAVE_ROOM; thin transport dispatches to registry + matchmaking + rooms; `MatchQueue` (ELO±100, 60s); code-keyed waiting rooms; live-code JOIN → Viewer spectators; multi-match; auto-tick |
-| Server redis | `IRoutingStore`, `IMatchmakingQueue`, `ISessionTicketStore`, `IGameAllocator`, in-memory fakes, `GameAllocator` | Step 2 ports + CI fakes; not yet wired into `WebSocketServer` (later slices) |
+| Server redis | `IRoutingStore`, `IMatchmakingQueue`, `ISessionTicketStore`, `IGameAllocator`, `RedisClient`, `RedisRoutingStore`, in-memory fakes, `GameAllocator` | Step 2 routing wired: production connects `REDIS_URL`, registers `CONTAINER_ID`, AUTH/close edge routes, PLAY `createMatch` room route via Allocator; CI/`KUNGFU_SERVER_TEST` uses in-memory routing (no Redis). Matchmaking queue still local until slice E |
 | Util | `Logger`, `Env`, `BlockingWorkQueue` | Shared activity log (`LogLevel` Info/Warn/Error) → `logs/server.log` / `logs/client.log` + console mirror; Info `tee()` for MoveLog/Sound; ops config via `loadDotEnv` / `envOr*` (see `.env.example`); blocking worker pool for hiredis/bcrypt/DB |
 | Graphics | `Animation`, `AnimationCache`, `AnimationLoader`, `BoardLayout`, `PieceVisual`, `IFrameStateSource` | Load/scale sprites, play named state animations, read asset layout — via `Img` only; frame state via `IFrameStateSource` |
 | Client | `WebSocketClient`, `SessionBootstrap`, `RemoteStateSource`, `RemoteBoardInput`, `IMatchmaker` | Graphics online path: shell AUTH then Play; seated moves via wire `WMe2e4`; I/O thread + inbound queue; no OpenCV |

@@ -70,12 +70,15 @@ std::string generateRoomCodeCandidate() {
 }  // namespace
 
 RoomManager::RoomManager(ConnectionRegistry& registry, UserService& users,
-                         SessionTicketService& tickets, std::ostream& moveLogOut,
+                         SessionTicketService& tickets, IRoutingStore& routing,
+                         IGameAllocator& allocator, std::ostream& moveLogOut,
                          std::string soundsDir, std::ostream& soundOut,
                          Logger* logger)
     : registry_(registry),
       users_(users),
       tickets_(tickets),
+      routing_(routing),
+      allocator_(allocator),
       logger_(logger),
       moveLog_(moveLogOut),
       sound_(std::move(soundsDir), soundOut) {}
@@ -145,6 +148,12 @@ void RoomManager::eraseRoom(int matchId, std::vector<OutboundMessage>* out) {
         detachSpectators(*roomIt->second, out);
     }
     releaseLiveCode(matchId);
+    try {
+        routing_.clearRoomAuthoritative(std::to_string(matchId));
+    } catch (const std::exception& ex) {
+        logInfo("Routing",
+                std::string("clearRoomAuthoritative failed: ") + ex.what());
+    }
     rooms_.erase(matchId);
 }
 
@@ -221,6 +230,22 @@ std::vector<OutboundMessage> RoomManager::createMatch(ConnectionHdl white,
 
     const int matchId = nextMatchId_++;
     const std::string roomId = std::to_string(matchId);
+
+    if (issueTickets) {
+        const auto authContainer = allocator_.allocate();
+        if (!authContainer.has_value()) {
+            logInfo("Routing", "allocate failed: no registered containers");
+            return out;
+        }
+        try {
+            routing_.setRoomAuthoritative(roomId, *authContainer);
+        } catch (const std::exception& ex) {
+            logInfo("Routing",
+                    std::string("setRoomAuthoritative failed: ") + ex.what());
+            return out;
+        }
+    }
+
     auto room =
         std::make_unique<MatchRoom>(matchId, users_, &moveLog_, &sound_, logger_);
     room->seatPlayers(white, whiteClient->username, whiteClient->rating, black,

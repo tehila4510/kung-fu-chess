@@ -17,4 +17,12 @@ constexpr const char* kDefaultUsersDatabaseUrl =
     "postgresql://localhost:5432/kungfu_users";
 std::string usersDatabaseUrl();
 
+// Redis (routing / matchmaking). Fallback when REDIS_URL unset.
+constexpr const char* kDefaultRedisUrl = "redis://127.0.0.1:6379";
+std::string redisUrl();
+
+// Stable process id for Edge/Authoritative self-registration.
+// CONTAINER_ID env if set; otherwise a generated UUID-like string (process-local).
+std::string containerId();
+
 #endif

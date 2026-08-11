@@ -5,6 +5,8 @@
 #include "auth/UserService.h"
 #include "protocol/StateDeserializer.h"
 #include "protocol/StateSerializer.h"
+#include "server/redis/GameAllocator.h"
+#include "server/redis/InMemoryRoutingStore.h"
 #include "server/redis/InMemorySessionTicketStore.h"
 #include "server/redis/SessionTicketService.h"
 
@@ -78,6 +80,8 @@ struct RoomFixture {
     std::ostringstream soundOut;
     InMemorySessionTicketStore ticketStore_;
     SessionTicketService tickets_;
+    InMemoryRoutingStore routing_;
+    GameAllocator allocator_;
     RoomManager rooms;
 
     std::shared_ptr<void> aliveA;
@@ -93,7 +97,10 @@ struct RoomFixture {
 
     RoomFixture()
         : tickets_(std::string("test-session-ticket-secret"), ticketStore_),
-          rooms(registry, users, tickets_, moveLog, "assets/sounds", soundOut) {
+          allocator_(routing_),
+          rooms(registry, users, tickets_, routing_, allocator_, moveLog,
+                "assets/sounds", soundOut) {
+        routing_.registerContainer("test-container");
         auth(registry, host, "alice", 1500, 1);
         auth(registry, guest, "bob", 1510, 2);
         auth(registry, third, "carol", 1520, 3);
@@ -122,6 +129,22 @@ TEST_CASE("protocol room_waiting and room_left round-trip") {
     const protocol::RemoteMessage left =
         protocol::deserializeRemoteMessage(leftJson);
     CHECK(left.kind == protocol::RemoteMessageKind::RoomLeft);
+}
+
+TEST_CASE("RoomManager PLAY createMatch writes room authoritative route") {
+    RoomFixture f;
+    const auto msgs = f.rooms.createMatch(f.host, f.guest, true);
+    REQUIRE_FALSE(msgs.empty());
+    const auto auth = f.routing_.getRoomAuthoritative("1");
+    REQUIRE(auth.has_value());
+    CHECK(*auth == "test-container");
+}
+
+TEST_CASE("RoomManager private createMatch does not write room route") {
+    RoomFixture f;
+    const auto msgs = f.rooms.createMatch(f.host, f.guest, false);
+    REQUIRE_FALSE(msgs.empty());
+    CHECK_FALSE(f.routing_.getRoomAuthoritative("1").has_value());
 }
 
 TEST_CASE("RoomManager happy paths") {

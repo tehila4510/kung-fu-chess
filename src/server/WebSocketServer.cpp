@@ -3,6 +3,8 @@
 #include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
 #include "server/MatchQueue.h"
+#include "server/redis/InMemoryRoutingStore.h"
+#include "server/redis/RedisRoutingStore.h"
 #include "util/Env.h"
 
 #include <chrono>
@@ -41,9 +43,34 @@ std::string truncateCommand(const std::string& line) {
     return line.substr(0, kMax) + "...";
 }
 
+std::unique_ptr<RedisClient> makeRedisIfNeeded(
+    const std::unique_ptr<IRoutingStore>& injectedRouting) {
+    if (injectedRouting) {
+        return nullptr;
+    }
+#ifdef KUNGFU_SERVER_TEST
+    return nullptr;
+#else
+    return std::make_unique<RedisClient>(redisUrl());
+#endif
+}
+
+std::unique_ptr<IRoutingStore> makeRoutingStore(
+    std::unique_ptr<IRoutingStore> injected,
+    std::unique_ptr<RedisClient>& redis) {
+    if (injected) {
+        return injected;
+    }
+    if (redis) {
+        return std::make_unique<RedisRoutingStore>(*redis);
+    }
+    return std::make_unique<InMemoryRoutingStore>();
+}
+
 }  // namespace
 
-WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
+WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
+                                 std::unique_ptr<IRoutingStore> routingStore)
     : port_(envOrUint16("WS_PORT", 9002)),
       tickMs_(envOrInt("SERVER_TICK_MS", 50)),
       logger_(envOr("SERVER_LOG_PATH", "logs/server.log")),
@@ -56,9 +83,17 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
       matchCoordinator_(registry_),
       ticketStore_(),
       tickets_(SessionTicketService::requireSecretFromEnv(), ticketStore_),
-      roomManager_(registry_, users_, tickets_, logger_.tee("MoveLog"),
-                   envOr("SOUNDS_DIR", "assets/sounds"), logger_.tee("Sound"),
-                   &logger_) {
+      redis_(makeRedisIfNeeded(routingStore)),
+      routingStore_(makeRoutingStore(std::move(routingStore), redis_)),
+      allocator_(*routingStore_),
+      containerId_(::containerId()),
+      roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
+                   logger_.tee("MoveLog"), envOr("SOUNDS_DIR", "assets/sounds"),
+                   logger_.tee("Sound"), &logger_) {
+    routingStore_->registerContainer(containerId_);
+    logger_.log(LogLevel::Info, "Routing",
+                "Registered container_id=" + containerId_);
+
     server_.init_asio();
     server_.set_reuse_addr(true);
     server_.clear_access_channels(websocketpp::log::alevel::all);
@@ -75,6 +110,11 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo)
 WebSocketServer::~WebSocketServer() {
     running_ = false;
     roomManager_.clear();
+    try {
+        routingStore_->unregisterContainer(containerId_);
+    } catch (...) {
+        // Best-effort only (crashes leave stale registry until Step 6 TTL).
+    }
 }
 
 void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
@@ -132,6 +172,7 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
         player = client.username.empty() ? "?" : client.username;
         state = client.state;
         matchId = client.matchId;
+        const std::int64_t userId = client.userId;
 
 #ifdef KUNGFU_SERVER_TEST
         if (client.username == "__TEST_THROW_ON_CLOSE__") {
@@ -140,6 +181,15 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
 #endif
 
         matchCoordinator_.removeFromQueue(client.playerId);
+
+        if (userId > 0) {
+            try {
+                routingStore_->clearUserEdge(userId);
+            } catch (const std::exception& ex) {
+                logger_.log(LogLevel::Warn, "Routing",
+                            std::string("clearUserEdge failed: ") + ex.what());
+            }
+        }
 
         if (client.state == ClientState::WaitingInRoom) {
             roomManager_.cancelWaitingRoom(hdl);
@@ -256,6 +306,14 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         const RebindOutcome rebind =
             roomManager_.tryRebind(auth.username, hdl, auth.rating, auth.userId);
         if (rebind.ok) {
+            if (auth.userId > 0) {
+                try {
+                    routingStore_->setUserEdge(auth.userId, containerId_);
+                } catch (const std::exception& ex) {
+                    logger_.log(LogLevel::Warn, "Routing",
+                                std::string("setUserEdge failed: ") + ex.what());
+                }
+            }
             sendAll(rebind.messages);
             std::ostringstream oss;
             oss << "Player " << auth.username << " rebound to match "
@@ -273,6 +331,14 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         // return real room/matchmaking errors. Spectators join later via
         // JOIN_ROOM on a live code (Viewer + MatchRoom spectator list).
         registry_.setAuthenticated(hdl, auth.username, auth.rating, auth.userId);
+        if (auth.userId > 0) {
+            try {
+                routingStore_->setUserEdge(auth.userId, containerId_);
+            } catch (const std::exception& ex) {
+                logger_.log(LogLevel::Warn, "Routing",
+                            std::string("setUserEdge failed: ") + ex.what());
+            }
+        }
         sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
         std::ostringstream oss;

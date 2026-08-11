@@ -143,6 +143,7 @@ set(WEBSOCKETPP_DIR "${PROJECT_SOURCE_DIR}/third_party/websocketpp")
 set(ASIO_DIR "${PROJECT_SOURCE_DIR}/third_party/asio/asio/include")
 set(JSON_DIR "${PROJECT_SOURCE_DIR}/third_party/json/single_include")
 set(BCRYPT_DIR "${PROJECT_SOURCE_DIR}/third_party/bcrypt")
+set(HIREDIS_DIR "${PROJECT_SOURCE_DIR}/third_party/hiredis")
 
 # Prefer env LIBPQ_ROOT / MSYS2 mingw64 when FindPostgreSQL needs a hint.
 if(DEFINED ENV{LIBPQ_ROOT} AND NOT PostgreSQL_ROOT)
@@ -154,7 +155,8 @@ endif()
 if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
    AND EXISTS "${ASIO_DIR}/asio.hpp"
    AND EXISTS "${JSON_DIR}/nlohmann/json.hpp"
-   AND EXISTS "${BCRYPT_DIR}/src/bcrypt.c")
+   AND EXISTS "${BCRYPT_DIR}/src/bcrypt.c"
+   AND EXISTS "${HIREDIS_DIR}/hiredis.h")
     find_package(PostgreSQL REQUIRED)
 
     add_library(bcrypt_vendored STATIC
@@ -164,6 +166,18 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         "${BCRYPT_DIR}/src/wrapper.c"
     )
     target_include_directories(bcrypt_vendored PUBLIC "${BCRYPT_DIR}/include")
+
+    add_library(hiredis_vendored STATIC
+        "${HIREDIS_DIR}/alloc.c"
+        "${HIREDIS_DIR}/net.c"
+        "${HIREDIS_DIR}/hiredis.c"
+        "${HIREDIS_DIR}/async.c"
+        "${HIREDIS_DIR}/sds.c"
+        "${HIREDIS_DIR}/read.c"
+        "${HIREDIS_DIR}/sockcompat.c"
+    )
+    target_include_directories(hiredis_vendored PUBLIC "${HIREDIS_DIR}")
+    target_compile_definitions(hiredis_vendored PRIVATE _WIN32_WINNT=0x0601)
 
     add_executable(KungFuChessServer
         src/server_main.cpp
@@ -176,6 +190,10 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/GameSession.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
+        src/server/redis/InMemoryRoutingStore.cpp
+        src/server/redis/GameAllocator.cpp
+        src/server/redis/RedisClient.cpp
+        src/server/redis/RedisRoutingStore.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp
@@ -195,6 +213,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         kfc_engine
         kfc_protocol_server
         bcrypt_vendored
+        hiredis_vendored
         PostgreSQL::PostgreSQL
     )
     target_include_directories(KungFuChessServer PRIVATE
@@ -203,6 +222,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ${ASIO_DIR}
         ${JSON_DIR}
         ${BCRYPT_DIR}/include
+        ${HIREDIS_DIR}
     )
     target_compile_definitions(KungFuChessServer PRIVATE
         ASIO_STANDALONE
@@ -235,6 +255,10 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/GameSession.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
+        src/server/redis/InMemoryRoutingStore.cpp
+        src/server/redis/GameAllocator.cpp
+        src/server/redis/RedisClient.cpp
+        src/server/redis/RedisRoutingStore.cpp
         src/bus/EventBus.cpp
         src/bus/GameEvent.cpp
         src/bus/MoveLogSubscriber.cpp
@@ -258,6 +282,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         kfc_protocol_server
         kfc_protocol_client
         bcrypt_vendored
+        hiredis_vendored
         PostgreSQL::PostgreSQL
     )
     target_include_directories(KungFuChessServerTests PRIVATE
@@ -267,6 +292,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ${ASIO_DIR}
         ${JSON_DIR}
         ${BCRYPT_DIR}/include
+        ${HIREDIS_DIR}
     )
     target_compile_definitions(KungFuChessServerTests PRIVATE
         ASIO_STANDALONE

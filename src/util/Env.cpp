@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <random>
+#include <sstream>
 #include <string>
 
 #ifdef _WIN32
@@ -121,4 +123,26 @@ std::uint16_t envOrUint16(const char* key, std::uint16_t fallback) {
 
 std::string usersDatabaseUrl() {
     return envOr("USERS_DATABASE_URL", kDefaultUsersDatabaseUrl);
+}
+
+std::string redisUrl() {
+    return envOr("REDIS_URL", kDefaultRedisUrl);
+}
+
+std::string containerId() {
+    const char* v = std::getenv("CONTAINER_ID");
+    if (v != nullptr && v[0] != '\0') {
+        return std::string(v);
+    }
+    // Process-local fallback when CONTAINER_ID unset (not stable across restarts).
+    static const std::string generated = [] {
+        std::string id = "kfc-";
+        static thread_local std::mt19937_64 rng{std::random_device{}()};
+        std::uniform_int_distribution<std::uint64_t> dist;
+        std::ostringstream oss;
+        oss << std::hex << dist(rng) << dist(rng);
+        id += oss.str();
+        return id;
+    }();
+    return generated;
 }

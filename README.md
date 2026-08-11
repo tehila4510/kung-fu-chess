@@ -62,6 +62,9 @@ Copy-Item third_party/_libbcrypt/src/bcrypt.c,
   Set-Content third_party/bcrypt/src/bcrypt.c -NoNewline
 Remove-Item -Recurse -Force third_party/_libbcrypt
 
+# hiredis (sync Redis client for Step 2 routing)
+git clone --depth 1 https://github.com/redis/hiredis.git third_party/hiredis
+
 # PostgreSQL client (libpq) — required for the server (PostgresUserRepository).
 # MSYS2 MinGW: pacman -S mingw-w64-x86_64-postgresql
 # Or set LIBPQ_ROOT to a prefix with include/libpq-fe.h and lib/libpq*.
@@ -71,6 +74,8 @@ Remove-Item -Recurse -Force third_party/_libbcrypt
 ```
 
 Also run a PostgreSQL **server** and create the users DB (see `USERS_DATABASE_URL` in `.env.example`). Copy `.env.example` → `.env`.
+
+Production `.\build.bat server` also needs a reachable Redis (`REDIS_URL`, default `redis://127.0.0.1:6379`) and `SESSION_TICKET_SECRET`. `.\build.bat server-test` uses in-memory routing and does not require Redis.
 
 > Pin **Asio 1.28.0** (`asio-1-28-0`). Newer Asio removed APIs that websocketpp still calls (`expires_from_now`). No Boost required.
 
@@ -82,6 +87,7 @@ Expected include / source roots used by the build:
 | Asio standalone 1.28 (no Boost) | `third_party/asio/asio/include` |
 | nlohmann/json | `third_party/json/single_include` |
 | bcrypt (vendored C) | `third_party/bcrypt/src/*.c` + `include/bcrypt/` |
+| hiredis (vendored C) | `third_party/hiredis` |
 | libpq (PostgreSQL client) | `LIBPQ_ROOT` or `C:\msys64\mingw64` (MSYS2 `mingw-w64-x86_64-postgresql`) |
 
 Then:
@@ -118,7 +124,7 @@ include/
 
 src/             mirrors include/ + main.cpp + client_main.cpp + server_main.cpp
 assets/          board.png (background), piece sprites, configs, board.csv
-third_party/     websocketpp, asio, nlohmann/json, bcrypt (cloned/downloaded locally); libpq external
+third_party/     websocketpp, asio, nlohmann/json, bcrypt, hiredis (cloned locally); libpq external
 tests/           unit tests
 build.bat        primary Windows build script
 CMakeLists.txt   optional CMake build

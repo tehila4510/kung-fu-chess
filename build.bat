@@ -83,6 +83,11 @@ exit /b 0
         echo Run the clone/copy commands from README.md "Server dependencies" section.
         exit /b 1
     )
+    if not exist third_party\hiredis\hiredis.h (
+        echo ERROR: third_party\hiredis not found.
+        echo Run: git clone --depth 1 https://github.com/redis/hiredis.git third_party/hiredis
+        exit /b 1
+    )
 
     if defined LIBPQ_ROOT (
         set "LIBPQ_HOME=!LIBPQ_ROOT!"
@@ -119,12 +124,29 @@ exit /b 0
     "!GCC!" -c third_party\bcrypt\src\wrapper.c -o build\bcrypt_wrapper.o -O2 -Ithird_party\bcrypt\include
     if errorlevel 1 exit /b 1
 
-    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\server\redis\InMemorySessionTicketStore.cpp src\server\redis\SessionTicketService.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\util\HmacSha256.cpp
-    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServer.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    echo Compiling hiredis...
+    "!GCC!" -c third_party\hiredis\alloc.c -o build\hiredis_alloc.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\net.c -o build\hiredis_net.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\hiredis.c -o build\hiredis_hiredis.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\async.c -o build\hiredis_async.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\sds.c -o build\hiredis_sds.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\read.c -o build\hiredis_read.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\sockcompat.c -o build\hiredis_sockcompat.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+
+    set SERVER_SOURCES=src\server_main.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchQueue.cpp src\server\MatchRoom.cpp src\server\GameSession.cpp src\server\redis\InMemorySessionTicketStore.cpp src\server\redis\SessionTicketService.cpp src\server\redis\InMemoryRoutingStore.cpp src\server\redis\GameAllocator.cpp src\server\redis\RedisClient.cpp src\server\redis\RedisRoutingStore.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\util\HmacSha256.cpp
+    set SERVER_FLAGS=-std=c++17 -Iinclude -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -Ithird_party\hiredis -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_FLAGS! !SERVER_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o build\hiredis_alloc.o build\hiredis_net.o build\hiredis_hiredis.o build\hiredis_async.o build\hiredis_sds.o build\hiredis_read.o build\hiredis_sockcompat.o -o build\KungFuChessServer.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServer.exe
     echo Listening on ws://localhost:9002 — press Ctrl+C to stop.
+    echo Requires Redis at REDIS_URL ^(default redis://127.0.0.1:6379^) and SESSION_TICKET_SECRET.
     echo.
     set "PATH=!LIBPQ_HOME!\bin;!PATH!"
     build\KungFuChessServer.exe
@@ -145,6 +167,11 @@ exit /b 0
     )
     if not exist third_party\bcrypt\src\bcrypt.c (
         echo ERROR: third_party\bcrypt not found.
+        exit /b 1
+    )
+    if not exist third_party\hiredis\hiredis.h (
+        echo ERROR: third_party\hiredis not found.
+        echo Run: git clone --depth 1 https://github.com/redis/hiredis.git third_party/hiredis
         exit /b 1
     )
 
@@ -185,9 +212,25 @@ exit /b 0
         if errorlevel 1 exit /b 1
     )
 
-    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\PostgresUserRepositoryTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\server\redis\InMemorySessionTicketStore.cpp src\server\redis\SessionTicketService.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\util\HmacSha256.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
-    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
-    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o -o build\KungFuChessServerTests.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
+    echo Compiling hiredis...
+    "!GCC!" -c third_party\hiredis\alloc.c -o build\hiredis_alloc.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\net.c -o build\hiredis_net.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\hiredis.c -o build\hiredis_hiredis.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\async.c -o build\hiredis_async.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\sds.c -o build\hiredis_sds.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\read.c -o build\hiredis_read.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+    "!GCC!" -c third_party\hiredis\sockcompat.c -o build\hiredis_sockcompat.o -O2 -Ithird_party\hiredis -D_WIN32_WINNT=0x0601
+    if errorlevel 1 exit /b 1
+
+    set SERVER_TEST_SOURCES=tests\test_main.cpp tests\FakeUserRepository.cpp tests\MatchRoomSoftDisconnectTest.cpp tests\RoomManagerWaitingTest.cpp tests\GameSessionWireTest.cpp tests\UserServiceAuthTest.cpp tests\PostgresUserRepositoryTest.cpp tests\LoggerTest.cpp tests\WebSocketServerSafetyNetTest.cpp tests\InternalErrorDeserializeTest.cpp tests\ResignLeaveClientTest.cpp src\server\WebSocketServer.cpp src\server\ConnectionRegistry.cpp src\server\MatchCoordinator.cpp src\server\RoomManager.cpp src\server\MatchRoom.cpp src\server\MatchQueue.cpp src\server\GameSession.cpp src\server\redis\InMemorySessionTicketStore.cpp src\server\redis\SessionTicketService.cpp src\server\redis\InMemoryRoutingStore.cpp src\server\redis\GameAllocator.cpp src\server\redis\RedisClient.cpp src\server\redis\RedisRoutingStore.cpp src\bus\EventBus.cpp src\bus\GameEvent.cpp src\bus\MoveLogSubscriber.cpp src\bus\SoundSubscriber.cpp src\bus\RatingSubscriber.cpp src\auth\PostgresUserRepository.cpp src\auth\UserService.cpp src\auth\AuthController.cpp src\auth\PasswordHasher.cpp src\auth\Elo.cpp %PROTOCOL_COMMON% %PROTOCOL_SERVER% %PROTOCOL_CLIENT% %GAMESTATE_SOURCES% %REALTIME_SOURCES% %ENGINE_CORE_SOURCES% src\io\BoardParser.cpp src\util\Logger.cpp src\util\Env.cpp src\util\HmacSha256.cpp src\client\InboundMessageQueue.cpp src\client\RemoteStateSource.cpp src\client\WebSocketClient.cpp
+    set SERVER_TEST_FLAGS=-std=c++17 -Iinclude -Itests -Ithird_party\websocketpp -Ithird_party\asio\asio\include -Ithird_party\json\single_include -Ithird_party\bcrypt\include -Ithird_party\hiredis -I"!LIBPQ_HOME!\include" -DASIO_STANDALONE -D_WEBSOCKETPP_CPP11_STL_ -D_WEBSOCKETPP_CPP11_THREAD_ -D_WIN32_WINNT=0x0601 -DKUNGFU_SERVER_TEST -Wall -Wextra -Wpedantic
+    "%GPP%" !SERVER_TEST_FLAGS! !SERVER_TEST_SOURCES! build\libkfc_rules.a build\bcrypt.o build\crypt_blowfish.o build\crypt_gensalt.o build\bcrypt_wrapper.o build\hiredis_alloc.o build\hiredis_net.o build\hiredis_hiredis.o build\hiredis_async.o build\hiredis_sds.o build\hiredis_read.o build\hiredis_sockcompat.o -o build\KungFuChessServerTests.exe -L"!LIBPQ_HOME!\lib" -lpq -lws2_32 -lwsock32 -lwinmm -ladvapi32
     if errorlevel 1 exit /b 1
     echo Built: build\KungFuChessServerTests.exe
     echo.
