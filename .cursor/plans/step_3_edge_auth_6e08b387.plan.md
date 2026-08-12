@@ -24,8 +24,8 @@ todos:
     content: "IMPLEMENT atomic: PLAY/waiting/rebind/disconnect via auth/edge inboxes"
     status: completed
   - id: impl-sub7-smoke-tests
-    content: "IMPLEMENT later: dual-process smoke + monolith server-test green"
-    status: pending
+    content: "IMPLEMENT: dual-process smoke + monolith server-test green"
+    status: completed
 isProject: false
 ---
 

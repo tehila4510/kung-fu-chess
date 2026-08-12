@@ -111,6 +111,8 @@ TEST_CASE("MatchCoordinator play matches two compatible waiters by userId") {
     REQUIRE(result.kind == MatchPlayResult::Kind::Matched);
     CHECK(sameHdl(result.white, first));
     CHECK(sameHdl(result.black, second));
+    CHECK(result.whiteUserId == 1);
+    CHECK(result.blackUserId == 2);
     CHECK_FALSE(queue.contains(1));
     CHECK_FALSE(queue.contains(2));
 
@@ -121,6 +123,36 @@ TEST_CASE("MatchCoordinator play matches two compatible waiters by userId") {
     CHECK(registry.getClient(second)->matchId == -1);
     CHECK(registry.getClient(first)->color == '?');
     CHECK(registry.getClient(second)->color == '?');
+}
+
+TEST_CASE("MatchCoordinator playForUser Auth path without registry Queued") {
+    ConnectionRegistry registry;
+    InMemoryMatchmakingQueue queue;
+    MatchCoordinator coordinator(registry, queue);
+
+    SUBCASE("rejects non-positive userId") {
+        const MatchPlayResult bad = coordinator.playForUser(0, 1500);
+        CHECK(bad.kind == MatchPlayResult::Kind::Rejected);
+        CHECK(bad.rejectReason == "not_authenticated");
+    }
+
+    SUBCASE("alone yields Searching and does not touch registry") {
+        const MatchPlayResult result = coordinator.playForUser(42, 1500);
+        CHECK(result.kind == MatchPlayResult::Kind::Searching);
+        CHECK(queue.contains(42));
+        CHECK(registry.size() == 0);
+    }
+
+    SUBCASE("two players match by userId only") {
+        REQUIRE(coordinator.playForUser(10, 1500).kind ==
+                MatchPlayResult::Kind::Searching);
+        const MatchPlayResult matched = coordinator.playForUser(11, 1520);
+        REQUIRE(matched.kind == MatchPlayResult::Kind::Matched);
+        CHECK(matched.whiteUserId == 10);
+        CHECK(matched.blackUserId == 11);
+        CHECK_FALSE(queue.contains(10));
+        CHECK_FALSE(queue.contains(11));
+    }
 }
 
 TEST_CASE("MatchCoordinator expire after timeout") {

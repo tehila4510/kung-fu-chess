@@ -98,6 +98,16 @@ Then:
 
 Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (register-or-login, bcrypt + PostgreSQL) → `PLAY` / rooms → play. Users and ratings live in PostgreSQL (`USERS_DATABASE_URL`, fallback `postgresql://localhost:5432/kungfu_users`; rating starts at 1200; ELO K=32 on `GameEnded`). Optional integration test: set `KFC_PG_TEST_URL` then `.\build.bat server-test`.
 
+**Step 3 Edge / Auth (optional split):** same `KungFuChessServer.exe`, role via `SERVER_ROLE`:
+
+| Role | Env | Role |
+|------|-----|------|
+| `monolith` (default) | — | Single process; used by CI / `server-test` |
+| `auth` | `CONTAINER_ID`, `REDIS_URL` | Matchmaking + rooms + tick; no client traffic needed |
+| `edge` | `CONTAINER_ID`, `AUTH_CONTAINER_ID`, `REDIS_URL`, `WS_PORT` | Client WebSockets; relays PLAY/rooms/moves over Redis |
+
+Manual dual-process smoke: `.\scripts\smoke-edge-auth.ps1` (prints commands; `-Start` launches Auth+Edge). Gated Redis ITs: set `KFC_REDIS_TEST_URL` then `.\build.bat server-test`.
+
 **Wire protocol (hybrid):**
 
 - Client → server (plain text): `AUTH user pass`, then `WMe2e4`, `BJe7`, `WAIT 100`, `STATE`
