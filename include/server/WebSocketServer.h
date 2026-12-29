@@ -20,6 +20,9 @@
 #include "server/IRoomCommandRelay.h"
 #include "server/AuthSeatCommandBridge.h"
 #include "server/AuthControlBridge.h"
+#include "server/IClientTransport.h"
+#include "server/TrafficStats.h"
+#include "server/WebSocketppTransport.h"
 #include "server/EdgeRoomUpdateBridge.h"
 #include "server/EdgeInboxBridge.h"
 #include "server/redis/ControlPubSubEnvelopes.h"
@@ -33,15 +36,11 @@
 #include "util/Logger.h"
 
 #include <asio.hpp>
-#include <websocketpp/config/asio_no_tls.hpp>
-#include <websocketpp/server.hpp>
 
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
-
-using WsServer = websocketpp::server<websocketpp::config::asio>;
 
 struct WebSocketServerTestPeer;
 
@@ -53,6 +52,8 @@ class WebSocketServer {
     ServerRole role_;
     Logger logger_;
     WsServer server_;
+    TrafficStats traffic_;
+    std::unique_ptr<IClientTransport> clientTransport_;
     std::unique_ptr<IUserRepository> usersRepo_;
     UserService users_;
     AuthController auth_;
@@ -92,10 +93,12 @@ public:
     // usersRepo nullptr → PostgresUserRepository.
     // routingStore nullptr → RedisRoutingStore (production) or InMemory under
     // KUNGFU_SERVER_TEST.
+    // transport nullptr → WebSocketppTransport. Sends are always counted.
     // Requires SESSION_TICKET_SECRET. Production also requires reachable REDIS_URL.
     explicit WebSocketServer(
         std::unique_ptr<IUserRepository> usersRepo = nullptr,
-        std::unique_ptr<IRoutingStore> routingStore = nullptr);
+        std::unique_ptr<IRoutingStore> routingStore = nullptr,
+        std::unique_ptr<IClientTransport> transport = nullptr);
     ~WebSocketServer();
     int run();
 };

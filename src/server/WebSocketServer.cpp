@@ -2,6 +2,7 @@
 
 #include "auth/PostgresUserRepository.h"
 #include "protocol/StateSerializer.h"
+#include "server/CountingClientTransport.h"
 #include "server/LocalRoomCommandRelay.h"
 #include "server/RedisRoomCommandRelay.h"
 #include "server/redis/ControlPubSubEnvelopes.h"
@@ -93,7 +94,8 @@ std::unique_ptr<IMatchmakingQueue> makeMatchmakingQueue(
 }  // namespace
 
 WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
-                                 std::unique_ptr<IRoutingStore> routingStore)
+                                 std::unique_ptr<IRoutingStore> routingStore,
+                                 std::unique_ptr<IClientTransport> transport)
     : port_(envOrUint16("WS_PORT", 9002)),
       tickMs_(envOrInt("SERVER_TICK_MS", 50)),
       role_(serverRole()),
@@ -116,6 +118,13 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
       roomManager_(registry_, users_, tickets_, *routingStore_, allocator_,
                    logger_.tee("MoveLog"), envOr("SOUNDS_DIR", "assets/sounds"),
                    logger_.tee("Sound"), &logger_) {
+    if (!transport) {
+        transport = std::make_unique<WebSocketppTransport>(server_, logger_,
+                                                           running_);
+    }
+    clientTransport_ = std::make_unique<CountingClientTransport>(
+        std::move(transport), traffic_);
+
     if ((role_ == ServerRole::Edge || role_ == ServerRole::Auth) && !redis_) {
         throw std::runtime_error(
             "SERVER_ROLE edge/auth requires REDIS_URL (hiredis)");
@@ -193,28 +202,7 @@ bool WebSocketServer::publishControl(const AuthInboxEnvelope& envelope) {
 }
 
 void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
-#ifdef KUNGFU_SERVER_TEST
-    // Unit tests invoke handlers without a live accept loop; skip wire send.
-    if (!running_) {
-        (void)hdl;
-        (void)payload;
-        return;
-    }
-#endif
-    try {
-        websocketpp::lib::error_code ec;
-        server_.send(hdl, payload, websocketpp::frame::opcode::text, ec);
-        if (ec) {
-            logger_.log(LogLevel::Error, "Send", "send failed: " + ec.message(),
-                        std::cerr);
-        }
-    } catch (const std::exception& ex) {
-        logger_.log(LogLevel::Error, "Send",
-                    std::string("send threw: ") + ex.what(), std::cerr);
-    } catch (...) {
-        logger_.log(LogLevel::Error, "Send", "send threw unknown exception",
-                    std::cerr);
-    }
+    clientTransport_->send(hdl, payload);
 }
 
 void WebSocketServer::sendAll(const std::vector<OutboundMessage>& messages) {
@@ -481,6 +469,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
     bool wasSeated = false;
     try {
         line = msg->get_payload();
+        traffic_.recordClientIn(line);
         const ClientConn* client = registry_.getClient(hdl);
         if (client == nullptr) {
             return;

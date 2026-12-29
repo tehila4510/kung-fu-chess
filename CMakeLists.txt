@@ -201,6 +201,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/MatchRoom.cpp
         src/server/GameSession.cpp
         src/server/TrafficStats.cpp
+        src/server/CountingClientTransport.cpp
+        src/server/WebSocketppTransport.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
         src/server/redis/InMemoryRoutingStore.cpp
@@ -273,6 +275,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/LocalRoomCommandRelayTest.cpp
         tests/RedisSeatRelayTest.cpp
         tests/TrafficStatsTest.cpp
+        tests/ClientTrafficCountingTest.cpp
+        tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
@@ -287,6 +291,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/MatchQueue.cpp
         src/server/GameSession.cpp
         src/server/TrafficStats.cpp
+        src/server/CountingClientTransport.cpp
+        src/server/WebSocketppTransport.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
         src/server/redis/InMemoryRoutingStore.cpp
