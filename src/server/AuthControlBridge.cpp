@@ -1,5 +1,4 @@
 #include "server/AuthControlBridge.h"
-#include "server/RoomUpdatePublisher.h"
 
 #include "protocol/StateSerializer.h"
 #include "server/redis/RoomPubSubChannels.h"
@@ -14,7 +13,7 @@ AuthControlBridge::AuthControlBridge(
     MatchCoordinator& matchCoordinator, RoomManager& rooms,
     std::string authContainerId, PostFn post, Logger* logger)
     : publisher_(publisher),
-      subscriber_(redisUrl),
+      redisUrl_(redisUrl),
       routing_(routing),
       matchCoordinator_(matchCoordinator),
       rooms_(rooms),
@@ -30,11 +29,12 @@ void AuthControlBridge::start() {
     if (started_ || authContainerId_.empty()) {
         return;
     }
-    subscriber_.subscribe(authInboxChannel(authContainerId_));
+    subscriber_ = std::make_unique<RedisSubscriber>(redisUrl_);
+    subscriber_->subscribe(authInboxChannel(authContainerId_));
     started_ = true;
     thread_ = std::thread([this] {
         try {
-            subscriber_.run([this](const std::string& channel,
+            subscriber_->run([this](const std::string& channel,
                                    const std::string& payload) {
                 onRawMessage(channel, payload);
             });
@@ -48,7 +48,9 @@ void AuthControlBridge::start() {
 }
 
 void AuthControlBridge::stop() {
-    subscriber_.requestStop();
+    if (subscriber_) {
+        subscriber_->requestStop();
+    }
     if (thread_.joinable()) {
         thread_.join();
     }
@@ -125,19 +127,6 @@ void AuthControlBridge::publishMatchNotFound(std::int64_t userId) {
     d.setState = "authenticated";
     d.messages.push_back(protocol::serializeErrorJson("match_not_found"));
     publishToUserEdge(userId, std::move(d));
-}
-
-void AuthControlBridge::publishRoomUpdates(
-    const std::string& roomId, const std::vector<OutboundMessage>& messages) {
-    try {
-        ::publishRoomUpdates(publisher_, roomId, messages);
-    } catch (const std::exception& ex) {
-        if (logger_ != nullptr) {
-            logger_->log(LogLevel::Warn, "AuthControl",
-                         std::string("room updates publish failed: ") +
-                             ex.what());
-        }
-    }
 }
 
 void AuthControlBridge::rememberPlayProfile(const AuthInboxEnvelope& envelope) {
@@ -385,11 +374,8 @@ void AuthControlBridge::handleLeaveRoom(const AuthInboxEnvelope& envelope) {
         EdgeClientDirective clear;
         clear.setState = "clear_seat";
         states[envelope.userId] = clear;
-        // Opponent/spectators get payloads via room updates + edge deliver.
+        // The edge inbox alone delivers to opponent and spectators.
         publishMessagesGrouped(resigned.messages, states);
-        if (!envelope.roomId.empty()) {
-            publishRoomUpdates(envelope.roomId, resigned.messages);
-        }
         return;
     }
 
@@ -416,10 +402,7 @@ void AuthControlBridge::handleDisconnect(const AuthInboxEnvelope& envelope) {
     }
     const auto outcome = rooms_.markSeatDisconnectedByUserId(
         matchId, envelope.userId, std::chrono::steady_clock::now());
-    if (!outcome.messages.empty()) {
-        publishRoomUpdates(envelope.roomId, outcome.messages);
-        publishMessagesGrouped(outcome.messages, {});
-    }
+    publishMessagesGrouped(outcome.messages, {});
 }
 
 void AuthControlBridge::handleRebind(const AuthInboxEnvelope& envelope) {
@@ -448,9 +431,6 @@ void AuthControlBridge::handleRebind(const AuthInboxEnvelope& envelope) {
     states[envelope.userId] = d;
     // Opponent reconnect notice may be in messages.
     publishMessagesGrouped(rebind.messages, states);
-    if (rebind.matchId >= 0) {
-        publishRoomUpdates(std::to_string(rebind.matchId), rebind.messages);
-    }
 }
 
 void AuthControlBridge::handleResign(const AuthInboxEnvelope& envelope) {
@@ -467,7 +447,4 @@ void AuthControlBridge::handleResign(const AuthInboxEnvelope& envelope) {
     std::unordered_map<std::int64_t, EdgeClientDirective> states;
     states[envelope.userId] = clear;
     publishMessagesGrouped(resigned.messages, states);
-    if (!envelope.roomId.empty()) {
-        publishRoomUpdates(envelope.roomId, resigned.messages);
-    }
 }

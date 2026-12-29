@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -24,12 +25,16 @@ struct QueuedPlayerProfile {
 
 // Authoritative control inbox: SUBSCRIBE auth:{id}:inbox.
 class AuthControlBridge {
+    friend struct AuthControlBridgeTestPeer;
+
 public:
     using PostFn = std::function<void(std::function<void()>)>;
 
 private:
     IMessagePublisher& publisher_;
-    RedisSubscriber subscriber_;
+    std::string redisUrl_;
+    // Connects in start(), so handlers can be tested without Redis.
+    std::unique_ptr<RedisSubscriber> subscriber_;
     IRoutingStore& routing_;
     MatchCoordinator& matchCoordinator_;
     RoomManager& rooms_;
@@ -72,10 +77,6 @@ public:
     void start();
     void stop();
 
-    void publishMatchNotFound(std::int64_t userId);
-    // Soft-disconnect / resign opponent payloads via room updates when possible.
-    void publishRoomUpdates(const std::string& roomId,
-                            const std::vector<OutboundMessage>& messages);
-};
+    void publishMatchNotFound(std::int64_t userId);};
 
 #endif
