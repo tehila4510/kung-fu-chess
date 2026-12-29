@@ -7,7 +7,7 @@
 
 #include <utility>
 
-AuthSeatCommandBridge::AuthSeatCommandBridge(RedisClient& publisher,
+AuthSeatCommandBridge::AuthSeatCommandBridge(IMessagePublisher& publisher,
                                              const std::string& redisUrl,
                                              RoomManager& rooms, PostFn post,
                                              Logger* logger)

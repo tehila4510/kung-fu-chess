@@ -22,6 +22,16 @@ ConnectionRegistry& WebSocketServerTestPeer::registry(WebSocketServer& server) {
     return server.registry_;
 }
 
+void WebSocketServerTestPeer::setAuthContainerId(WebSocketServer& server,
+                                                 const std::string& id) {
+    server.authContainerId_ = id;
+}
+
+bool WebSocketServerTestPeer::invokePublishControl(
+    WebSocketServer& server, const AuthInboxEnvelope& envelope) {
+    return server.publishControl(envelope);
+}
+
 TrafficSnapshot WebSocketServerTestPeer::traffic(const WebSocketServer& server) {
     return server.traffic_.snapshot();
 }

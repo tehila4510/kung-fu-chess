@@ -28,7 +28,7 @@ public:
     using PostFn = std::function<void(std::function<void()>)>;
 
 private:
-    RedisClient& publisher_;
+    IMessagePublisher& publisher_;
     RedisSubscriber subscriber_;
     IRoutingStore& routing_;
     MatchCoordinator& matchCoordinator_;
@@ -60,7 +60,7 @@ private:
                             const EdgeClientDirective& actorState);
 
 public:
-    AuthControlBridge(RedisClient& publisher, const std::string& redisUrl,
+    AuthControlBridge(IMessagePublisher& publisher, const std::string& redisUrl,
                       IRoutingStore& routing, MatchCoordinator& matchCoordinator,
                       RoomManager& rooms, std::string authContainerId,
                       PostFn post, Logger* logger = nullptr);

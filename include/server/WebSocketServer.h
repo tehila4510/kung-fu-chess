@@ -20,6 +20,7 @@
 #include "server/IRoomCommandRelay.h"
 #include "server/AuthSeatCommandBridge.h"
 #include "server/AuthControlBridge.h"
+#include "server/CountingPublisher.h"
 #include "server/IClientTransport.h"
 #include "server/TrafficStats.h"
 #include "server/WebSocketppTransport.h"
@@ -59,6 +60,9 @@ class WebSocketServer {
     AuthController auth_;
     ConnectionRegistry registry_;
     std::unique_ptr<RedisClient> redis_;
+    std::unique_ptr<IMessagePublisher> injectedPublisher_;
+    // Counting wrapper over injectedPublisher_ or redis_; null without either.
+    std::unique_ptr<CountingPublisher> publisher_;
     std::unique_ptr<IRoutingStore> routingStore_;
     std::unique_ptr<ISessionTicketStore> ticketStore_;
     SessionTicketService tickets_;
@@ -94,11 +98,13 @@ public:
     // routingStore nullptr → RedisRoutingStore (production) or InMemory under
     // KUNGFU_SERVER_TEST.
     // transport nullptr → WebSocketppTransport. Sends are always counted.
+    // publisher nullptr → the Redis client. Publishes are always counted.
     // Requires SESSION_TICKET_SECRET. Production also requires reachable REDIS_URL.
     explicit WebSocketServer(
         std::unique_ptr<IUserRepository> usersRepo = nullptr,
         std::unique_ptr<IRoutingStore> routingStore = nullptr,
-        std::unique_ptr<IClientTransport> transport = nullptr);
+        std::unique_ptr<IClientTransport> transport = nullptr,
+        std::unique_ptr<IMessagePublisher> publisher = nullptr);
     ~WebSocketServer();
     int run();
 };

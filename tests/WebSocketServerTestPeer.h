@@ -10,6 +10,10 @@
 // Test-only access to WebSocketServer internals.
 struct WebSocketServerTestPeer {
     static ConnectionRegistry& registry(WebSocketServer& server);
+    static void setAuthContainerId(WebSocketServer& server,
+                                   const std::string& id);
+    static bool invokePublishControl(WebSocketServer& server,
+                                     const AuthInboxEnvelope& envelope);
     static TrafficSnapshot traffic(const WebSocketServer& server);
     static void invokeOnMessage(WebSocketServer& server, ConnectionHdl hdl,
                                 const std::string& payload);

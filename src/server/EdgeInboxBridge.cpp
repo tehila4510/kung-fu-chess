@@ -128,13 +128,13 @@ void EdgeInboxBridge::applyDirective(const EdgeClientDirective& directive) {
     }
 }
 
-bool publishAuthInbox(RedisClient& redis, const std::string& authContainerId,
+bool publishAuthInbox(IMessagePublisher& publisher, const std::string& authContainerId,
                       const AuthInboxEnvelope& envelope) {
     if (authContainerId.empty()) {
         return false;
     }
     try {
-        redis.publish(authInboxChannel(authContainerId),
+        publisher.publish(authInboxChannel(authContainerId),
                       serializeAuthInboxEnvelope(envelope));
         return true;
     } catch (...) {

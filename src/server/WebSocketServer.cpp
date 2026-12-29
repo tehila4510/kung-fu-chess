@@ -95,7 +95,8 @@ std::unique_ptr<IMatchmakingQueue> makeMatchmakingQueue(
 
 WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
                                  std::unique_ptr<IRoutingStore> routingStore,
-                                 std::unique_ptr<IClientTransport> transport)
+                                 std::unique_ptr<IClientTransport> transport,
+                                 std::unique_ptr<IMessagePublisher> publisher)
     : port_(envOrUint16("WS_PORT", 9002)),
       tickMs_(envOrInt("SERVER_TICK_MS", 50)),
       role_(serverRole()),
@@ -125,6 +126,15 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
     clientTransport_ = std::make_unique<CountingClientTransport>(
         std::move(transport), traffic_);
 
+    injectedPublisher_ = std::move(publisher);
+    IMessagePublisher* inner = injectedPublisher_.get();
+    if (inner == nullptr) {
+        inner = redis_.get();
+    }
+    if (inner != nullptr) {
+        publisher_ = std::make_unique<CountingPublisher>(*inner, traffic_);
+    }
+
     if ((role_ == ServerRole::Edge || role_ == ServerRole::Auth) && !redis_) {
         throw std::runtime_error(
             "SERVER_ROLE edge/auth requires REDIS_URL (hiredis)");
@@ -136,7 +146,7 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
 
     if (role_ == ServerRole::Edge) {
         seatRelay_ =
-            std::make_unique<RedisRoomCommandRelay>(*redis_, containerId_);
+            std::make_unique<RedisRoomCommandRelay>(*publisher_, containerId_);
     } else {
         seatRelay_ =
             std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
@@ -195,10 +205,10 @@ WebSocketServer::~WebSocketServer() {
 }
 
 bool WebSocketServer::publishControl(const AuthInboxEnvelope& envelope) {
-    if (!redis_ || authContainerId_.empty()) {
+    if (!publisher_ || authContainerId_.empty()) {
         return false;
     }
-    return publishAuthInbox(*redis_, authContainerId_, envelope);
+    return publishAuthInbox(*publisher_, authContainerId_, envelope);
 }
 
 void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
@@ -793,10 +803,10 @@ int WebSocketServer::run() {
 
         if (role_ == ServerRole::Auth && redis_) {
             authSeatBridge_ = std::make_unique<AuthSeatCommandBridge>(
-                *redis_, redisUrl(), roomManager_, postToIo, &logger_);
+                *publisher_, redisUrl(), roomManager_, postToIo, &logger_);
             authSeatBridge_->start();
             authControlBridge_ = std::make_unique<AuthControlBridge>(
-                *redis_, redisUrl(), *routingStore_, matchCoordinator_,
+                *publisher_, redisUrl(), *routingStore_, matchCoordinator_,
                 roomManager_, authContainerId_, postToIo, &logger_);
             authControlBridge_->start();
         }

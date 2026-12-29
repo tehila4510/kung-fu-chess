@@ -202,6 +202,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/GameSession.cpp
         src/server/TrafficStats.cpp
         src/server/CountingClientTransport.cpp
+        src/server/CountingPublisher.cpp
         src/server/WebSocketppTransport.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp
@@ -276,6 +277,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/RedisSeatRelayTest.cpp
         tests/TrafficStatsTest.cpp
         tests/ClientTrafficCountingTest.cpp
+        tests/RedisTrafficCountingTest.cpp
         tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
@@ -292,6 +294,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server/GameSession.cpp
         src/server/TrafficStats.cpp
         src/server/CountingClientTransport.cpp
+        src/server/CountingPublisher.cpp
         src/server/WebSocketppTransport.cpp
         src/server/redis/InMemorySessionTicketStore.cpp
         src/server/redis/SessionTicketService.cpp

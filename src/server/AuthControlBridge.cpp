@@ -9,7 +9,7 @@
 #include <utility>
 
 AuthControlBridge::AuthControlBridge(
-    RedisClient& publisher, const std::string& redisUrl, IRoutingStore& routing,
+    IMessagePublisher& publisher, const std::string& redisUrl, IRoutingStore& routing,
     MatchCoordinator& matchCoordinator, RoomManager& rooms,
     std::string authContainerId, PostFn post, Logger* logger)
     : publisher_(publisher),

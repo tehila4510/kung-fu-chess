@@ -47,7 +47,7 @@ public:
 };
 
 // Edge helper: PUBLISH to auth:{id}:inbox.
-bool publishAuthInbox(RedisClient& redis, const std::string& authContainerId,
+bool publishAuthInbox(IMessagePublisher& publisher, const std::string& authContainerId,
                       const AuthInboxEnvelope& envelope);
 
 #endif

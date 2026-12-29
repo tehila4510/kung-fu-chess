@@ -5,9 +5,9 @@
 
 #include <stdexcept>
 
-RedisRoomCommandRelay::RedisRoomCommandRelay(RedisClient& redis,
+RedisRoomCommandRelay::RedisRoomCommandRelay(IMessagePublisher& publisher,
                                              std::string edgeId)
-    : redis_(redis), edgeId_(std::move(edgeId)) {}
+    : publisher_(publisher), edgeId_(std::move(edgeId)) {}
 
 RedisRoomCommandRelay::~RedisRoomCommandRelay() = default;
 
@@ -34,7 +34,7 @@ RoomCommandResult RedisRoomCommandRelay::sendSeatCommand(
     envelope.wire = request.wire;
 
     try {
-        redis_.publish(roomCommandChannel(request.roomId),
+        publisher_.publish(roomCommandChannel(request.roomId),
                        serializeSeatCommandEnvelope(envelope));
     } catch (const std::exception&) {
         result.errorReason = "relay_unavailable";

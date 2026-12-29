@@ -18,7 +18,7 @@ public:
     using PostFn = std::function<void(std::function<void()>)>;
 
 private:
-    RedisClient& publisher_;
+    IMessagePublisher& publisher_;
     RedisSubscriber subscriber_;
     RoomManager& rooms_;
     PostFn post_;
@@ -31,7 +31,7 @@ private:
                            const std::string& payload);
 
 public:
-    AuthSeatCommandBridge(RedisClient& publisher, const std::string& redisUrl,
+    AuthSeatCommandBridge(IMessagePublisher& publisher, const std::string& redisUrl,
                           RoomManager& rooms, PostFn post,
                           Logger* logger = nullptr);
     ~AuthSeatCommandBridge();

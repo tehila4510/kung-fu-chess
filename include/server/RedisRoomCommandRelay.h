@@ -9,11 +9,11 @@
 // Edge → Auth seated-command relay via Redis PUBLISH room:{roomId}.
 // Fire-and-forget: returns empty messages; Auth fans state back on updates.
 class RedisRoomCommandRelay : public IRoomCommandRelay {
-    RedisClient& redis_;
+    IMessagePublisher& publisher_;
     std::string edgeId_;
 
 public:
-    RedisRoomCommandRelay(RedisClient& redis, std::string edgeId);
+    RedisRoomCommandRelay(IMessagePublisher& publisher, std::string edgeId);
     ~RedisRoomCommandRelay() override;
 
     RedisRoomCommandRelay(const RedisRoomCommandRelay&) = delete;

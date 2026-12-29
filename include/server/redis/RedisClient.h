@@ -1,6 +1,8 @@
 #ifndef REDIS_CLIENT_H
 #define REDIS_CLIENT_H
 
+#include "server/redis/IMessagePublisher.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -16,7 +18,7 @@ RedisEndpoint parseRedisEndpoint(const std::string& url);
 
 // Thin synchronous hiredis wrapper. Connects from REDIS_URL-style URI.
 // Pub/Sub SUBSCRIBE must use RedisSubscriber (dedicated connection).
-class RedisClient {
+class RedisClient : public IMessagePublisher {
     mutable void* ctx_ = nullptr;  // redisContext*
 
     void* command(const char* format, ...);
@@ -48,7 +50,8 @@ public:
                                  const std::string& member) const;
     std::size_t zcard(const std::string& key) const;
     // PUBLISH channel message. Returns receiver count from Redis.
-    std::int64_t publish(const std::string& channel, const std::string& message);
+    std::int64_t publish(const std::string& channel,
+                         const std::string& message) override;
     // PING; throws on failure.
     void ping() const;
 };
