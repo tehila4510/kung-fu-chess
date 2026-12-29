@@ -32,6 +32,25 @@ bool WebSocketServerTestPeer::invokePublishControl(
     return server.publishControl(envelope);
 }
 
+void WebSocketServerTestPeer::setRole(WebSocketServer& server,
+                                      ServerRole role) {
+    server.role_ = role;
+}
+
+void WebSocketServerTestPeer::invokeTickWithDueReport(WebSocketServer& server) {
+    server.trafficReporter_ = std::make_unique<TrafficReporter>(
+        server.traffic_, server.logger_, 1,
+        std::chrono::steady_clock::now() - std::chrono::seconds(1));
+    server.traffic_.recordClientIn("x");
+    server.running_ = true;
+    server.onTick(asio::error_code());
+    server.running_ = false;
+}
+
+std::size_t WebSocketServerTestPeer::reportCount(const WebSocketServer& server) {
+    return server.trafficReporter_->reportCount();
+}
+
 TrafficSnapshot WebSocketServerTestPeer::traffic(const WebSocketServer& server) {
     return server.traffic_.snapshot();
 }

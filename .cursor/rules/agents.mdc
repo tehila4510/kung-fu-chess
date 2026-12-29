@@ -60,7 +60,7 @@ include/
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
 ├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
-├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, TrafficStats, IClientTransport (WebSocketppTransport / CountingClientTransport), CountingPublisher, WebSocketServer
+├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, TrafficStats, TrafficReporter, IClientTransport (WebSocketppTransport / CountingClientTransport), CountingPublisher, WebSocketServer
 ├── server/redis/ Step 2–3: ports + in-memory fakes + GameAllocator; production `RedisClient`/`RedisRoutingStore`/`RedisSessionTicketStore`/`RedisMatchmakingQueue` (hiredis **sync** commands); Step 3 `RedisClient::publish` + `RedisSubscriber` (dedicated SUBSCRIBE connection)
 ├── util/        Logger; Env; BlockingWorkQueue (hiredis/bcrypt/DB offload + Asio completion posting deferred to **Step 5**)
 ├── App.h        Composition root (console)
@@ -97,7 +97,7 @@ include/
 > `logs/client.log` (`client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
 > Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`,
 > `serverRole`) — `server_main` / `client_main` load root `.env` (template:
-> `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` /
+> `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `TRAFFIC_LOG_INTERVAL_MS` /
 > `USERS_DATABASE_URL` / `REDIS_URL` / `CONTAINER_ID` / `SERVER_ROLE` /
 > log paths / `SOUNDS_DIR`), session tickets
 > (`SESSION_TICKET_SECRET` required / `SESSION_TICKET_TTL_S` /

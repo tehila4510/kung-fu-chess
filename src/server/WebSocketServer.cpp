@@ -126,6 +126,10 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
     clientTransport_ = std::make_unique<CountingClientTransport>(
         std::move(transport), traffic_);
 
+    trafficReporter_ = std::make_unique<TrafficReporter>(
+        traffic_, logger_, TrafficReporter::configuredIntervalMs(),
+        std::chrono::steady_clock::now());
+
     injectedPublisher_ = std::move(publisher);
     IMessagePublisher* inner = injectedPublisher_.get();
     if (inner == nullptr) {
@@ -747,6 +751,9 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
     if (ec || !running_) {
         return;
     }
+
+    // Before the Edge early return: every role reports its own traffic.
+    trafficReporter_->maybeReport(std::chrono::steady_clock::now());
 
     if (role_ == ServerRole::Edge) {
         // Edge has no matchmaking expire / game tick — Auth owns those.

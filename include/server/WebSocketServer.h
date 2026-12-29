@@ -22,6 +22,7 @@
 #include "server/AuthControlBridge.h"
 #include "server/CountingPublisher.h"
 #include "server/IClientTransport.h"
+#include "server/TrafficReporter.h"
 #include "server/TrafficStats.h"
 #include "server/WebSocketppTransport.h"
 #include "server/EdgeRoomUpdateBridge.h"
@@ -54,6 +55,7 @@ class WebSocketServer {
     Logger logger_;
     WsServer server_;
     TrafficStats traffic_;
+    std::unique_ptr<TrafficReporter> trafficReporter_;
     std::unique_ptr<IClientTransport> clientTransport_;
     std::unique_ptr<IUserRepository> usersRepo_;
     UserService users_;

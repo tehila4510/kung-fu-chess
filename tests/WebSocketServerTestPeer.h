@@ -14,6 +14,10 @@ struct WebSocketServerTestPeer {
                                    const std::string& id);
     static bool invokePublishControl(WebSocketServer& server,
                                      const AuthInboxEnvelope& envelope);
+    static void setRole(WebSocketServer& server, ServerRole role);
+    // Records one message, makes the report due and runs a single tick.
+    static void invokeTickWithDueReport(WebSocketServer& server);
+    static std::size_t reportCount(const WebSocketServer& server);
     static TrafficSnapshot traffic(const WebSocketServer& server);
     static void invokeOnMessage(WebSocketServer& server, ConnectionHdl hdl,
                                 const std::string& payload);
