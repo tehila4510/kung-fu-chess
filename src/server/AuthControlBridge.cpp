@@ -1,4 +1,5 @@
 #include "server/AuthControlBridge.h"
+#include "server/RoomUpdatePublisher.h"
 
 #include "protocol/StateSerializer.h"
 #include "server/redis/RoomPubSubChannels.h"
@@ -128,15 +129,8 @@ void AuthControlBridge::publishMatchNotFound(std::int64_t userId) {
 
 void AuthControlBridge::publishRoomUpdates(
     const std::string& roomId, const std::vector<OutboundMessage>& messages) {
-    if (roomId.empty() || messages.empty()) {
-        return;
-    }
-    RoomUpdatesEnvelope envelope;
-    envelope.roomId = roomId;
-    envelope.payloads = messages;
     try {
-        publisher_.publish(roomUpdatesChannel(roomId),
-                           serializeRoomUpdatesEnvelope(envelope));
+        ::publishRoomUpdates(publisher_, roomId, messages);
     } catch (const std::exception& ex) {
         if (logger_ != nullptr) {
             logger_->log(LogLevel::Warn, "AuthControl",

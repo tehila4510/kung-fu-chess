@@ -5,6 +5,7 @@
 #include "server/CountingClientTransport.h"
 #include "server/LocalRoomCommandRelay.h"
 #include "server/RedisRoomCommandRelay.h"
+#include "server/RoomUpdatePublisher.h"
 #include "server/redis/ControlPubSubEnvelopes.h"
 #include "server/redis/InMemoryMatchmakingQueue.h"
 #include "server/redis/InMemoryRoutingStore.h"
@@ -780,13 +781,10 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         sendJson(*hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
-    if (role_ == ServerRole::Auth && authSeatBridge_) {
+    if (role_ == ServerRole::Auth && publisher_) {
         for (const RoomMessageBatch& batch : roomManager_.tickAllGrouped(tickMs_)) {
-            authSeatBridge_->publishRoomUpdates(batch.roomId, batch.messages);
-            if (authControlBridge_) {
-                authControlBridge_->publishRoomUpdates(batch.roomId,
-                                                       batch.messages);
-            }
+            // Once per room: every Edge subscribes to this channel.
+            publishRoomUpdates(*publisher_, batch.roomId, batch.messages);
             sendAll(batch.messages);
         }
     } else {

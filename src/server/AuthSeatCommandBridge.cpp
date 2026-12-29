@@ -1,6 +1,7 @@
 #include "server/AuthSeatCommandBridge.h"
 
 #include "protocol/StateSerializer.h"
+#include "server/RoomUpdatePublisher.h"
 #include "server/redis/RoomPubSubChannels.h"
 #include "server/redis/RoomPubSubEnvelopes.h"
 #include "util/Logger.h"
@@ -52,14 +53,7 @@ void AuthSeatCommandBridge::stop() {
 
 void AuthSeatCommandBridge::publishRoomUpdates(
     const std::string& roomId, const std::vector<OutboundMessage>& messages) {
-    if (roomId.empty() || messages.empty()) {
-        return;
-    }
-    RoomUpdatesEnvelope envelope;
-    envelope.roomId = roomId;
-    envelope.payloads = messages;
-    publisher_.publish(roomUpdatesChannel(roomId),
-                       serializeRoomUpdatesEnvelope(envelope));
+    ::publishRoomUpdates(publisher_, roomId, messages);
 }
 
 void AuthSeatCommandBridge::onRawMessage(const std::string& channel,
