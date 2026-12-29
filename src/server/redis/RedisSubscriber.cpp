@@ -22,8 +22,12 @@ bool isTimeoutError(const redisContext* ctx) {
         return false;
     }
     const std::string msg = ctx->errstr;
+    // Linux socket timeouts often surface as EAGAIN / EWOULDBLOCK, not
+    // REDIS_ERR_TIMEOUT — treat those as soft poll timeouts so the loop continues.
     return msg.find("timeout") != std::string::npos ||
-           msg.find("Timeout") != std::string::npos;
+           msg.find("Timeout") != std::string::npos ||
+           msg.find("Resource temporarily unavailable") != std::string::npos ||
+           msg.find("Would block") != std::string::npos;
 }
 
 }  // namespace

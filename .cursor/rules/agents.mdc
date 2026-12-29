@@ -109,6 +109,8 @@ include/
 > `REDIS_URL` and wire seated + control-plane via Redis Pub/Sub
 > (`RedisRoomCommandRelay` / `AuthSeatCommandBridge` / `EdgeRoomUpdateBridge` /
 > `AuthControlBridge` / `EdgeInboxBridge`). Edge needs `AUTH_CONTAINER_ID`.
+> **Step 4:** `Dockerfile` + `docker-compose.yml` deploy auth+edge with
+> postgres+redis (CI/`server-test` stays native monolith; no Compose required).
 >
 > **Convention:** In similar cases (new ports, paths, timeouts, auth/ELO knobs),
 > **use Env** — do not introduce bare hardcoded `constexpr` for ops/tunables.

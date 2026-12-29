@@ -1,0 +1,94 @@
+# Step 4 local stack: postgres + redis + auth + edge (no monolith, no graphics).
+# Usage (from repo root):
+#   copy .env.example → .env  (set SESSION_TICKET_SECRET + POSTGRES_PASSWORD)
+#   docker compose up --build
+# Client: ws://127.0.0.1:9002
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kungfu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-db-password}
+      POSTGRES_DB: ${POSTGRES_DB:-kungfu_users}
+    volumes:
+      - kungfu_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  auth:
+    build: .
+    image: kungfu-server:local
+    env_file:
+      - .env
+    environment:
+      SERVER_ROLE: auth
+      CONTAINER_ID: auth-1
+      WS_PORT: "9003"
+      REDIS_URL: redis://redis:6379
+      USERS_DATABASE_URL: postgresql://${POSTGRES_USER:-kungfu}:${POSTGRES_PASSWORD:-change-me-db-password}@postgres:5432/${POSTGRES_DB:-kungfu_users}
+      SERVER_LOG_PATH: logs/auth.log
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9003'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  edge:
+    build: .
+    image: kungfu-server:local
+    env_file:
+      - .env
+    environment:
+      SERVER_ROLE: edge
+      CONTAINER_ID: edge-1
+      AUTH_CONTAINER_ID: auth-1
+      WS_PORT: "9002"
+      REDIS_URL: redis://redis:6379
+      USERS_DATABASE_URL: postgresql://${POSTGRES_USER:-kungfu}:${POSTGRES_PASSWORD:-change-me-db-password}@postgres:5432/${POSTGRES_DB:-kungfu_users}
+      SERVER_LOG_PATH: logs/edge.log
+    ports:
+      - "9002:9002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9002'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  kungfu_pg_data:

@@ -158,6 +158,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
    AND EXISTS "${BCRYPT_DIR}/src/bcrypt.c"
    AND EXISTS "${HIREDIS_DIR}/hiredis.h")
     find_package(PostgreSQL REQUIRED)
+    find_package(Threads REQUIRED)
 
     add_library(bcrypt_vendored STATIC
         "${BCRYPT_DIR}/src/bcrypt.c"
@@ -165,7 +166,10 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         "${BCRYPT_DIR}/src/crypt_gensalt.c"
         "${BCRYPT_DIR}/src/wrapper.c"
     )
-    target_include_directories(bcrypt_vendored PUBLIC "${BCRYPT_DIR}/include")
+    target_include_directories(bcrypt_vendored PUBLIC
+        "${BCRYPT_DIR}/include"
+        "${BCRYPT_DIR}/include/bcrypt"
+    )
 
     add_library(hiredis_vendored STATIC
         "${HIREDIS_DIR}/alloc.c"
@@ -177,7 +181,9 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         "${HIREDIS_DIR}/sockcompat.c"
     )
     target_include_directories(hiredis_vendored PUBLIC "${HIREDIS_DIR}")
-    target_compile_definitions(hiredis_vendored PRIVATE _WIN32_WINNT=0x0601)
+    if(WIN32)
+        target_compile_definitions(hiredis_vendored PRIVATE _WIN32_WINNT=0x0601)
+    endif()
 
     add_executable(KungFuChessServer
         src/server_main.cpp
@@ -241,10 +247,12 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ASIO_STANDALONE
         _WEBSOCKETPP_CPP11_STL_
         _WEBSOCKETPP_CPP11_THREAD_
-        _WIN32_WINNT=0x0601
     )
     if(WIN32)
+        target_compile_definitions(KungFuChessServer PRIVATE _WIN32_WINNT=0x0601)
         target_link_libraries(KungFuChessServer PRIVATE ws2_32 wsock32 winmm advapi32)
+    else()
+        target_link_libraries(KungFuChessServer PRIVATE Threads::Threads)
     endif()
 
     add_executable(KungFuChessServerTests
@@ -328,11 +336,13 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         ASIO_STANDALONE
         _WEBSOCKETPP_CPP11_STL_
         _WEBSOCKETPP_CPP11_THREAD_
-        _WIN32_WINNT=0x0601
         KUNGFU_SERVER_TEST
     )
     if(WIN32)
+        target_compile_definitions(KungFuChessServerTests PRIVATE _WIN32_WINNT=0x0601)
         target_link_libraries(KungFuChessServerTests PRIVATE ws2_32 wsock32 winmm advapi32)
+    else()
+        target_link_libraries(KungFuChessServerTests PRIVATE Threads::Threads)
     endif()
     add_test(NAME KungFuChessServerTests COMMAND KungFuChessServerTests)
 else()
@@ -395,8 +405,10 @@ if(EXISTS "${OPENCV_DIR}/include")
         ASIO_STANDALONE
         _WEBSOCKETPP_CPP11_STL_
         _WEBSOCKETPP_CPP11_THREAD_
-        _WIN32_WINNT=0x0601
     )
+    if(WIN32)
+        target_compile_definitions(KungFuChessGraphics PRIVATE _WIN32_WINNT=0x0601)
+    endif()
     target_link_directories(KungFuChessGraphics PRIVATE "${OPENCV_DIR}/bin")
     target_link_libraries(KungFuChessGraphics
         $<$<CONFIG:Debug>:${OPENCV_DIR}/bin/opencv_world451d.lib>
@@ -409,6 +421,9 @@ if(EXISTS "${OPENCV_DIR}/include")
                 "$<$<CONFIG:Debug>:${OPENCV_DIR}/bin/opencv_world451d.dll>"
                 "$<$<NOT:$<CONFIG:Debug>>:${OPENCV_DIR}/bin/opencv_world451.dll>"
                 "$<TARGET_FILE_DIR:KungFuChessGraphics>")
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(KungFuChessGraphics PRIVATE Threads::Threads)
     endif()
 
     set(GRAPHICS_TEST_SOURCES

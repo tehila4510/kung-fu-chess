@@ -68,7 +68,7 @@ Server reuses the same `GameEngine` (no forked logic). `GameSession` publishes B
 
 | Scope | Source of truth | Describes |
 |-------|-----------------|-----------|
-| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Still one binary; default `SERVER_ROLE=monolith` for CI/`server-test`. **Step 3 MVP wired:** monolith = in-process rooms/matchmaking/`LocalRoomCommandRelay`. `edge` = WebSockets + AUTH/BIND + control PUBLISH to `auth:{AUTH_CONTAINER_ID}:inbox` + seated `room:{id}` + consume `edge:{id}:inbox` / `room:*:updates`. `auth` = MatchCoordinator/RoomManager/tick + auth inbox + room Pub/Sub. Dual-process smoke: `scripts/smoke-edge-auth.ps1`. Multi-Auth sharding deferred. |
+| **Current code** | This file (`architecture.mdc`) + `agents.mdc` | Still one binary; default `SERVER_ROLE=monolith` for CI/`server-test`. **Step 3 MVP wired:** monolith = in-process rooms/matchmaking/`LocalRoomCommandRelay`. `edge` = WebSockets + AUTH/BIND + control PUBLISH to `auth:{AUTH_CONTAINER_ID}:inbox` + seated `room:{id}` + consume `edge:{id}:inbox` / `room:*:updates`. `auth` = MatchCoordinator/RoomManager/tick + auth inbox + room Pub/Sub. Dual-process smoke: `scripts/smoke-edge-auth.ps1`. **Step 4:** `Dockerfile` + `docker-compose.yml` run postgres + redis + auth + edge locally (no monolith service in Compose; CI stays native monolith). Multi-Auth sharding deferred. |
 | **High-scale target** | `Server_Design.md` | Evolution toward 100M registered / 10M concurrent — Edge vs Authoritative, Redis, PostgreSQL, K8s, strands, observability |
 
 When implementing **scaling / distributed-server** work, follow the locked-in decisions below (full rationale in `Server_Design.md`). When we **change** any of them, update `Server_Design.md` in the same change.

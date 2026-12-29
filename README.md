@@ -108,6 +108,23 @@ Listens on **port 9002**. Flow: connect → `AUTH <username> <password>` (regist
 
 Manual dual-process smoke: `.\scripts\smoke-edge-auth.ps1` (prints commands; `-Start` launches Auth+Edge). Gated Redis ITs: set `KFC_REDIS_TEST_URL` then `.\build.bat server-test`.
 
+### Docker Compose (Step 4)
+
+Local multi-process stack (no graphics client image): **postgres** + **redis** + **auth** + **edge**.
+
+1. Copy `.env.example` → `.env` and set `SESSION_TICKET_SECRET` + `POSTGRES_PASSWORD` (must match the password in any native `USERS_DATABASE_URL` you use).
+2. From the repo root:
+
+```powershell
+docker compose up --build
+```
+
+3. Connect a client to `ws://127.0.0.1:9002` (edge). Auth listens internally on `9003` (not published).
+
+Compose sets `SERVER_ROLE` / `CONTAINER_ID` / `AUTH_CONTAINER_ID` and rewrites Redis/Postgres hostnames to the service names `redis` / `postgres`. CI / `.\build.bat server-test` stays native with `SERVER_ROLE=monolith` and in-memory routing — Compose is not required for tests.
+
+Image build (`Dockerfile`): Debian bookworm multi-stage; apt for `libwebsocketpp-dev` + `nlohmann-json3-dev` + `libpq-dev`; git-clones pinned Asio 1.28.0, hiredis, and bcrypt inside the build stage.
+
 **Wire protocol (hybrid):**
 
 - Client → server (plain text): `AUTH user pass`, then `WMe2e4`, `BJe7`, `WAIT 100`, `STATE`
@@ -137,7 +154,9 @@ assets/          board.png (background), piece sprites, configs, board.csv
 third_party/     websocketpp, asio, nlohmann/json, bcrypt, hiredis (cloned locally); libpq external
 tests/           unit tests
 build.bat        primary Windows build script
-CMakeLists.txt   optional CMake build
+CMakeLists.txt   optional CMake build (Linux-capable; used by Docker)
+Dockerfile       multi-stage image for KungFuChessServer
+docker-compose.yml  Step 4: postgres + redis + auth + edge
 ```
 
 ## Assets

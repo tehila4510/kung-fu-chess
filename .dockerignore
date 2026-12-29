@@ -1,0 +1,32 @@
+# Build / IDE / local artifacts
+build/
+build-msvc/
+bin/
+out/
+obj/
+Debug/
+Release/
+.vscode/
+.idea/
+.cursor/
+.git/
+
+# Host third_party and OpenCV are not used in the image build
+third_party/
+OpenCV_451/
+
+# Logs, env secrets, local data
+logs/
+data/
+.env
+*.log
+*.tmp
+*.cache
+
+# Not needed to compile KungFuChessServer (tests/ must stay — CMake always
+# declares test targets at configure time even when only building the server)
+*.md
+assets/
+build.bat
+scripts/
+agent-transcripts/
