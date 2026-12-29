@@ -60,7 +60,7 @@ include/
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
 ├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
 ├── protocol/    Algebraic, CommandParser, StateSerializer, StateDeserializer
-├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, TrafficStats, TrafficReporter, IClientTransport (WebSocketppTransport / CountingClientTransport), CountingPublisher, RoomUpdatePublisher, WebSocketServer
+├── server/      GameSession, MatchRoom, MatchQueue, ConnectionRegistry, MatchCoordinator, RoomManager, TrafficStats, TrafficReporter, TickClock, IClientTransport (WebSocketppTransport / CountingClientTransport), CountingPublisher, RoomUpdatePublisher, WebSocketServer
 ├── server/redis/ Step 2–3: ports + in-memory fakes + GameAllocator; production `RedisClient`/`RedisRoutingStore`/`RedisSessionTicketStore`/`RedisMatchmakingQueue` (hiredis **sync** commands); Step 3 `RedisClient::publish` + `RedisSubscriber` (dedicated SUBSCRIBE connection)
 ├── util/        Logger; Env; BlockingWorkQueue (hiredis/bcrypt/DB offload + Asio completion posting deferred to **Step 5**)
 ├── App.h        Composition root (console)
