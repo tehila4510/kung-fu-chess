@@ -285,6 +285,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/TickClockTest.cpp
         tests/RoomClockTest.cpp
         tests/StateDurationTest.cpp
+        tests/ViewExtrapolatorTest.cpp
         tests/RoomUpdatePublishTest.cpp
         tests/AuthControlDeliveryTest.cpp
         tests/WebSocketServerTestPeer.cpp
@@ -337,6 +338,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/util/HmacSha256.cpp
         src/client/InboundMessageQueue.cpp
         src/client/RemoteStateSource.cpp
+        src/client/ViewExtrapolator.cpp
         src/client/WebSocketClient.cpp
     )
     target_link_libraries(KungFuChessServerTests PRIVATE
@@ -399,6 +401,7 @@ if(EXISTS "${OPENCV_DIR}/include")
         src/client/WebSocketClient.cpp
         src/client/SessionBootstrap.cpp
         src/client/RemoteStateSource.cpp
+        src/client/ViewExtrapolator.cpp
         src/client/RemoteBoardInput.cpp
         src/client/IMatchmaker.cpp
         src/client/RoomDialog.cpp

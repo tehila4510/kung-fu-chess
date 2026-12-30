@@ -1,5 +1,6 @@
 #include "client/RemoteStateSource.h"
 
+#include "client/ViewExtrapolator.h"
 #include "client/WebSocketClient.h"
 #include "protocol/StateDeserializer.h"
 #include "util/Logger.h"
@@ -45,7 +46,12 @@ void RemoteStateSource::setLogger(Logger* logger) {
     logger_ = logger;
 }
 
-void RemoteStateSource::advance(int /*dtMs*/) {
+void RemoteStateSource::advance(int dtMs) {
+    // Before reading new messages: a fresh server state already includes this
+    // time. A finished game stays as the server left it.
+    if (!snapshot_.gameOver) {
+        extrapolateViews(motions_, rests_, dtMs);
+    }
     const std::vector<std::string> messages = inbound_.drain();
     for (const std::string& raw : messages) {
         applyMessage(raw);

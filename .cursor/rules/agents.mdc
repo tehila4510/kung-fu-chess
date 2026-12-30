@@ -54,7 +54,7 @@ include/
 ├── io/          BoardParser, BoardPrinter (IBoardPrinter)
 ├── input/       Controller, BoardMapper
 ├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication (online OpenCV client)
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, ViewExtrapolator, RemoteBoardInput, IMatchmaker, ClientApplication (online OpenCV client)
 ├── view/        Img (OpenCV wrapper), Renderer
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer pub/sub), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers

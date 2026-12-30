@@ -17,7 +17,7 @@ include/
 ├── input/       Controller, BoardMapper
 ├── graphics/    Animation, AnimationLoader, AnimationCache (AnimationSpec), BoardLayout, PieceVisual, IFrameStateSource
 ├── view/        Img (OpenCV wrapper), Renderer
-├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, RemoteBoardInput, IMatchmaker, ClientApplication
+├── client/      WebSocketClient, InboundMessageQueue, SessionBootstrap, RemoteStateSource, ViewExtrapolator, RemoteBoardInput, IMatchmaker, ClientApplication
 ├── texttests/   ScriptParser (IScriptSource), ScriptRunner, ScriptCommand
 ├── bus/         EventBus (Observer), GameEvent, MoveLog/Sound/MoveHistory/Rating subscribers
 ├── auth/        AuthController → UserService → IUserRepository (PostgresUserRepository); PasswordHasher (bcrypt), Elo
