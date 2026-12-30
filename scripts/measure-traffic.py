@@ -27,7 +27,9 @@ CLIENT_PORT = 9011
 AUTH_PORT = 9012
 REDIS_PORT = 6390
 PG_PORT = 5439
-QUIET_S = 3.0
+# Fixed time after the last command, long enough for a jump and its rest. A
+# quiet period cannot be used: the server resends the state periodically.
+SETTLE_S = 10.0
 REPORT_MS = 1000
 
 # (seconds to wait first, player index, wire command)
@@ -100,14 +102,13 @@ async def connect(name):
 async def collect(ws, state):
     async for raw in ws:
         message = json.loads(raw)
-        state["last"] = time.monotonic()
         if message.get("type") == "error" or message.get("status") == "rejected":
             state["errors"].append(message.get("reason"))
 
 
 async def play():
     players = [await connect("measure_a"), await connect("measure_b")]
-    state = {"last": time.monotonic(), "errors": []}
+    state = {"errors": []}
     readers = [asyncio.create_task(collect(ws, state)) for ws in players]
 
     await players[0].send("CREATE_ROOM meas1")
@@ -118,10 +119,8 @@ async def play():
         await asyncio.sleep(delay)
         await players[player].send(command)
 
-    # Wait until every motion and rest ended, then for one more report.
-    state["last"] = time.monotonic()
-    while time.monotonic() - state["last"] < QUIET_S:
-        await asyncio.sleep(0.1)
+    # Every motion and rest ends within this window, and a report follows.
+    await asyncio.sleep(SETTLE_S)
 
     for reader in readers:
         reader.cancel()
