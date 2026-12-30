@@ -47,7 +47,8 @@ std::string serializeGameStateJson(const GameEngine& engine,
             { "piece", motion.piece },
             { "from", positionToSquare(motion.from, rows) },
             { "to", positionToSquare(motion.to, rows) },
-            { "progress", motion.progress }
+            { "progress", motion.progress },
+            { "durationMs", motion.durationMs }
         });
     }
 
@@ -57,7 +58,8 @@ std::string serializeGameStateJson(const GameEngine& engine,
             { "piece", rest.piece },
             { "at", positionToSquare(rest.at, rows) },
             { "kind", restKindToString(rest.kind) },
-            { "remaining", rest.remaining }
+            { "remaining", rest.remaining },
+            { "durationMs", rest.durationMs }
         });
     }
 

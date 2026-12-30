@@ -161,3 +161,26 @@ TEST_CASE("RealTimeArbiter times and resolves motion") {
         CHECK(arrivals[1].capturedPiece == "bP");
     }
 }
+
+TEST_CASE("RealTimeArbiter views carry the full duration") {
+    Board board = loadBoard({ "wR . . .", "bP . . ." });
+    RealTimeArbiter arb;
+    arb.startMotion("wR", { 0, 0 }, { 0, 2 });
+    arb.startJump("bP", { 1, 0 });
+
+    const std::vector<MotionView> motions = arb.activeMotions();
+    REQUIRE(motions.size() == 2);
+    CHECK(motions[0].durationMs == 2000);
+    CHECK(motions[1].durationMs == RealTimeArbiter::kJumpDurationMs);
+
+    arb.advanceTime(RealTimeArbiter::kJumpDurationMs - 1, board);
+    REQUIRE(arb.activeRests().size() == 1);
+    CHECK(arb.activeRests()[0].durationMs == RealTimeArbiter::kLongRestMs);
+
+    arb.advanceTime(1, board);
+    const std::vector<RestView> rests = arb.activeRests();
+    // Ordered by cell: the rook at row 0, then the pawn that jumped at row 1.
+    REQUIRE(rests.size() == 2);
+    CHECK(rests[0].durationMs == RealTimeArbiter::kLongRestMs);
+    CHECK(rests[1].durationMs == RealTimeArbiter::kShortRestMs);
+}

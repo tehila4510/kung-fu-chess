@@ -2,6 +2,7 @@
 
 #include "protocol/Algebraic.h"
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
@@ -38,6 +39,15 @@ GameEventType eventTypeFromString(const std::string& name) {
         return GameEventType::GameStarted;
     }
     return GameEventType::MoveMade;
+}
+
+// 0 for a missing or invalid value, which leaves the duration unknown.
+int durationFromJson(const nlohmann::json& entry) {
+    const auto it = entry.find("durationMs");
+    if (it == entry.end() || !it->is_number_integer()) {
+        return 0;
+    }
+    return std::max(it->get<int>(), 0);
 }
 
 RestKind restKindFromString(const std::string& kind) {
@@ -146,6 +156,7 @@ RemoteStatePayload parseState(const nlohmann::json& root) {
                     motion.to = *to;
                 }
             }
+            motion.durationMs = durationFromJson(motionJson);
             state.motions.push_back(std::move(motion));
         }
     }
@@ -170,6 +181,7 @@ RemoteStatePayload parseState(const nlohmann::json& root) {
                     rest.at = *at;
                 }
             }
+            rest.durationMs = durationFromJson(restJson);
             state.rests.push_back(std::move(rest));
         }
     }

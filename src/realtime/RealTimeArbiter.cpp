@@ -211,7 +211,8 @@ std::vector<MotionView> RealTimeArbiter::activeMotions() const {
             progress = std::clamp(progress, 0.0, 1.0);
         }
 
-        views.push_back(MotionView{motion.piece, motion.from, motion.to, progress});
+        views.push_back(MotionView{motion.piece, motion.from, motion.to, progress,
+                                   static_cast<int>(duration_ms)});
     }
 
     return views;
@@ -229,7 +230,8 @@ std::vector<RestView> RealTimeArbiter::activeRests() const {
                         static_cast<double>(rest.durationMs);
             remaining = std::clamp(remaining, 0.0, 1.0);
         }
-        views.push_back(RestView{ rest.piece, rest.at, rest.kind, remaining });
+        views.push_back(RestView{ rest.piece, rest.at, rest.kind, remaining,
+                                  static_cast<int>(rest.durationMs) });
     }
 
     return views;

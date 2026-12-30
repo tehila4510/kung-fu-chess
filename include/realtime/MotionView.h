@@ -10,6 +10,8 @@ struct MotionView {
     Position from;
     Position to;
     double progress = 0.0;
+    // Full travel or jump time; 0 when unknown.
+    int durationMs = 0;
 };
 
 #endif

@@ -16,6 +16,8 @@ struct RestView {
     RestKind kind = RestKind::Long;
     // 1.0 just after landing, 0.0 when rest ends.
     double remaining = 0.0;
+    // Full rest time; 0 when unknown.
+    int durationMs = 0;
 };
 
 #endif

@@ -124,8 +124,8 @@ server_main → server/protocol/bus/auth → engine → rules/realtime → model
 - `MoveResult` / `MoveOutcome` — engine accept/reject (`is_accepted`, `reason`)
 - `GameSnapshot` — read-only board + state for view
 - `ArrivalEvent` — piece landing and capture info from arbiter
-- `MotionView` — in-flight piece for view (`piece`, `from`, `to`, `progress`)
-- `RestView` — post-arrival cooldown for view (`piece`, `at`, `kind`, `remaining`)
+- `MotionView` — in-flight piece for view (`piece`, `from`, `to`, `progress`, `durationMs`)
+- `RestView` — post-arrival cooldown for view (`piece`, `at`, `kind`, `remaining`, `durationMs`)
 
 ## Input format
 
