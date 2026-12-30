@@ -22,7 +22,6 @@
 #include "server/AuthControlBridge.h"
 #include "server/CountingPublisher.h"
 #include "server/IClientTransport.h"
-#include "server/TickClock.h"
 #include "server/TrafficReporter.h"
 #include "server/TrafficStats.h"
 #include "server/WebSocketppTransport.h"
@@ -82,7 +81,6 @@ class WebSocketServer {
     std::unique_ptr<EdgeInboxBridge> edgeInboxBridge_;
 
     std::unique_ptr<asio::steady_timer> tickTimer_;
-    TickClock tickClock_;
     bool running_ = false;
 
     bool publishControl(const AuthInboxEnvelope& envelope);

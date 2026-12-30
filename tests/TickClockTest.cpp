@@ -60,6 +60,12 @@ TEST_CASE("TickClock reports the time that really passed") {
         CHECK(clock.elapsedMs(start + milliseconds(50)) == 0);
     }
 
+    SUBCASE("an earlier time does not move the clock back") {
+        CHECK(clock.elapsedMs(start + milliseconds(100)) == 100);
+        CHECK(clock.elapsedMs(start + milliseconds(40)) == 0);
+        CHECK(clock.elapsedMs(start + milliseconds(150)) == 50);
+    }
+
     SUBCASE("a long stall is reported without a cap") {
         CHECK(clock.elapsedMs(start + milliseconds(30000)) == 30000);
     }
@@ -88,7 +94,7 @@ TEST_CASE("A server tick advances games by the elapsed time") {
 
     WebSocketServerTestPeer::invokeTickWithDueReport(server);
     REQUIRE_FALSE(progress.empty());
-    CHECK(progress.back() == doctest::Approx(0.0));
+    CHECK(progress.back() < 0.05);
 
     std::this_thread::sleep_for(milliseconds(200));
     progress.clear();

@@ -283,6 +283,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/RedisTrafficCountingTest.cpp
         tests/TrafficReporterTest.cpp
         tests/TickClockTest.cpp
+        tests/RoomClockTest.cpp
         tests/RoomUpdatePublishTest.cpp
         tests/AuthControlDeliveryTest.cpp
         tests/WebSocketServerTestPeer.cpp

@@ -869,7 +869,8 @@ RebindOutcome RoomManager::tryRebind(const std::string& username,
 }
 
 RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
-                                                   const std::string& line) {
+                                                   const std::string& line,
+                                                   TimePoint now) {
     RoomCommandResult result;
     const ClientConn* client = registry_.getClient(hdl);
     if (client == nullptr || client->state != ClientState::Seated ||
@@ -883,11 +884,12 @@ RoomCommandResult RoomManager::handleSeatedCommand(ConnectionHdl hdl,
     }
 
     return handleSeatedCommandByUserId(std::to_string(client->matchId),
-                                       client->userId, line);
+                                       client->userId, line, now);
 }
 
 RoomCommandResult RoomManager::handleSeatedCommandByUserId(
-    const std::string& roomId, std::int64_t userId, const std::string& line) {
+    const std::string& roomId, std::int64_t userId, const std::string& line,
+    TimePoint now) {
     RoomCommandResult result;
     if (userId <= 0 || roomId.empty()) {
         result.errorReason = "not_seated";
@@ -923,13 +925,16 @@ RoomCommandResult RoomManager::handleSeatedCommandByUserId(
         return result;
     }
 
+    // Judge the command against the board as it is now, not at the last tick.
+    std::vector<GameEvent> events = room.advanceTo(now).events;
     const SessionResult sessionResult =
         room.session().handleCommand(*color, line);
+    events.insert(events.end(), sessionResult.events.begin(),
+                  sessionResult.events.end());
     const std::string status = sessionResult.accepted ? "ok" : "rejected";
     appendBroadcast(
         room,
-        serializeMatchState(room, sessionResult.events, status,
-                            sessionResult.reason),
+        serializeMatchState(room, events, status, sessionResult.reason),
         result.messages);
     // Tear down after broadcast so ELO (from GameEnded) and final state go out first.
     if (room.session().engine().isGameOver() &&
@@ -939,9 +944,9 @@ RoomCommandResult RoomManager::handleSeatedCommandByUserId(
     return result;
 }
 
-std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
+std::vector<OutboundMessage> RoomManager::tickAll(TimePoint now) {
     std::vector<OutboundMessage> out;
-    for (RoomMessageBatch& batch : tickAllGrouped(ms)) {
+    for (RoomMessageBatch& batch : tickAllGrouped(now)) {
         out.insert(out.end(),
                    std::make_move_iterator(batch.messages.begin()),
                    std::make_move_iterator(batch.messages.end()));
@@ -949,9 +954,8 @@ std::vector<OutboundMessage> RoomManager::tickAll(int ms) {
     return out;
 }
 
-std::vector<RoomMessageBatch> RoomManager::tickAllGrouped(int ms) {
+std::vector<RoomMessageBatch> RoomManager::tickAllGrouped(TimePoint now) {
     std::vector<RoomMessageBatch> batches;
-    const TimePoint now = std::chrono::steady_clock::now();
     std::vector<int> roomsToErase;
 
     for (auto& entry : rooms_) {
@@ -993,7 +997,7 @@ std::vector<RoomMessageBatch> RoomManager::tickAllGrouped(int ms) {
         const bool wasOver = session.engine().isGameOver();
         const bool hadMotion = !session.engine().activeMotions().empty();
         const bool hadRest = !session.engine().activeRests().empty();
-        const SessionResult sessionResult = session.tick(ms);
+        const SessionResult sessionResult = room.advanceTo(now);
         const bool hasMotion = !session.engine().activeMotions().empty();
         const bool hasRest = !session.engine().activeRests().empty();
         const bool nowOver = session.engine().isGameOver();

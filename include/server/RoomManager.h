@@ -165,14 +165,17 @@ public:
     // Auth path: MatchRoom rebind + messages; no local registry seating.
     RebindOutcome tryRebindByUserId(const std::string& username, int rating,
                                     std::int64_t userId);
-    RoomCommandResult handleSeatedCommand(ConnectionHdl hdl,
-                                          const std::string& line);
+    // The room is advanced to `now` before the command is applied.
+    RoomCommandResult handleSeatedCommand(
+        ConnectionHdl hdl, const std::string& line,
+        TimePoint now = std::chrono::steady_clock::now());
     // Auth / Pub/Sub path: seat identity is userId (no ConnectionHdl).
-    RoomCommandResult handleSeatedCommandByUserId(const std::string& roomId,
-                                                  std::int64_t userId,
-                                                  const std::string& line);
-    std::vector<OutboundMessage> tickAll(int ms);
-    std::vector<RoomMessageBatch> tickAllGrouped(int ms);
+    RoomCommandResult handleSeatedCommandByUserId(
+        const std::string& roomId, std::int64_t userId, const std::string& line,
+        TimePoint now = std::chrono::steady_clock::now());
+    // Advances every room to `now` and returns the messages to send.
+    std::vector<OutboundMessage> tickAll(TimePoint now);
+    std::vector<RoomMessageBatch> tickAllGrouped(TimePoint now);
     void clear();
 };
 

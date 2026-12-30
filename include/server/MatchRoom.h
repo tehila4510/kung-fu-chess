@@ -6,6 +6,7 @@
 #include "bus/RatingSubscriber.h"
 #include "bus/SoundSubscriber.h"
 #include "server/GameSession.h"
+#include "server/TickClock.h"
 
 class Logger;
 
@@ -42,6 +43,8 @@ public:
 private:
     int matchId_ = 0;
     GameSession session_;
+    // Time already applied to session_; starts when the room is created.
+    TickClock clock_;
     RatingSubscriber rating_;
     MoveLogSubscriber* moveLog_ = nullptr;
     SoundSubscriber* sound_ = nullptr;
@@ -73,6 +76,8 @@ public:
     int matchId() const;
     GameSession& session();
     const GameSession& session() const;
+    // Advances the game to `now`; the result holds the events of that time.
+    SessionResult advanceTo(TimePoint now);
     void setSessionTicketsRequired(bool required);
     bool sessionTicketsRequired() const;
 

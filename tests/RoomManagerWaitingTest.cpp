@@ -398,7 +398,7 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
             soft.messages, 3,
             protocol::RemoteMessageKind::OpponentDisconnected));
 
-        const auto tickMsgs = f.rooms.tickAll(16);
+        const auto tickMsgs = f.rooms.tickAll(std::chrono::steady_clock::now());
         CHECK_FALSE(messagesContainFor(
             tickMsgs, 3,
             protocol::RemoteMessageKind::OpponentDisconnected));
@@ -413,7 +413,7 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
 
-        const auto msgs = f.rooms.tickAll(16);
+        const auto msgs = f.rooms.tickAll(std::chrono::steady_clock::now());
         bool spectatorGotTimeoutState = false;
         bool spectatorGotMatchGone = false;
         for (const auto& message : msgs) {
@@ -651,7 +651,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
                               MatchRoom::reconnectTimeoutMs() + 1000);
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
-        const auto msgs = f.rooms.tickAll(16);
+        const auto msgs = f.rooms.tickAll(std::chrono::steady_clock::now());
         CHECK(messagesContainFor(msgs, 3,
                                  protocol::RemoteMessageKind::Error));
         CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
@@ -709,7 +709,7 @@ TEST_CASE("RoomManager edge cases — teardown, spectator moves, rebind, ELO") {
                               MatchRoom::reconnectTimeoutMs() + 1000);
         REQUIRE(f.rooms.markSeatDisconnected(matchId, f.host, past).kind ==
                 SoftDisconnectOutcome::Kind::SoftMarked);
-        f.rooms.tickAll(16);
+        f.rooms.tickAll(std::chrono::steady_clock::now());
 
         const int aliceAfter = f.users.loginOrRegister("alice", "pw").rating;
         const int bobAfter = f.users.loginOrRegister("bob", "pw").rating;
@@ -786,7 +786,7 @@ TEST_CASE("RoomManager normal game over tears down room") {
         REQUIRE(matchId >= 0);
 
         RoomManagerTestPeer::forceGameOver(f.rooms, matchId, 'B');
-        const auto msgs = f.rooms.tickAll(50);
+        const auto msgs = f.rooms.tickAll(std::chrono::steady_clock::now());
         (void)msgs;
 
         CHECK(f.registry.getClient(f.host)->state == ClientState::Authenticated);

@@ -12,6 +12,7 @@ MatchRoom::MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog
       rating_(users, logger),
       moveLog_(moveLog),
       sound_(sound) {
+    clock_.elapsedMs(std::chrono::steady_clock::now());
     if (moveLog_ != nullptr) {
         session_.bus().subscribe(moveLog_);
     }
@@ -41,6 +42,10 @@ GameSession& MatchRoom::session() {
 
 const GameSession& MatchRoom::session() const {
     return session_;
+}
+
+SessionResult MatchRoom::advanceTo(TimePoint now) {
+    return session_.tick(clock_.elapsedMs(now));
 }
 
 void MatchRoom::setSessionTicketsRequired(bool required) {

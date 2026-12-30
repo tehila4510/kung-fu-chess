@@ -781,18 +781,16 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         sendJson(*hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
-    // The timer fires later than tickMs_, so games advance by the real time.
-    const int elapsedMs =
-        tickClock_.elapsedMs(std::chrono::steady_clock::now());
+    // The timer fires later than tickMs_, so each room measures the real time.
+    const auto now = std::chrono::steady_clock::now();
     if (role_ == ServerRole::Auth && publisher_) {
-        for (const RoomMessageBatch& batch :
-             roomManager_.tickAllGrouped(elapsedMs)) {
+        for (const RoomMessageBatch& batch : roomManager_.tickAllGrouped(now)) {
             // Once per room: every Edge subscribes to this channel.
             publishRoomUpdates(*publisher_, batch.roomId, batch.messages);
             sendAll(batch.messages);
         }
     } else {
-        sendAll(roomManager_.tickAll(elapsedMs));
+        sendAll(roomManager_.tickAll(now));
     }
     scheduleTick();
 }
