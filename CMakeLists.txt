@@ -288,6 +288,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/ViewExtrapolatorTest.cpp
         tests/RoomUpdatePublishTest.cpp
         tests/AuthControlDeliveryTest.cpp
+        tests/WebSocketServerRoutingTest.cpp
         tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
