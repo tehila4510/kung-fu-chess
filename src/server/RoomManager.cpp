@@ -936,6 +936,7 @@ RoomCommandResult RoomManager::handleSeatedCommandByUserId(
         room,
         serializeMatchState(room, events, status, sessionResult.reason),
         result.messages);
+    room.markStateSent(now);
     // Tear down after broadcast so ELO (from GameEnded) and final state go out first.
     if (room.session().engine().isGameOver() &&
         !room.hasSeatAwaitingReconnect()) {
@@ -995,19 +996,18 @@ std::vector<RoomMessageBatch> RoomManager::tickAllGrouped(TimePoint now) {
 
         GameSession& session = room.session();
         const bool wasOver = session.engine().isGameOver();
-        const bool hadMotion = !session.engine().activeMotions().empty();
-        const bool hadRest = !session.engine().activeRests().empty();
         const SessionResult sessionResult = room.advanceTo(now);
-        const bool hasMotion = !session.engine().activeMotions().empty();
-        const bool hasRest = !session.engine().activeRests().empty();
         const bool nowOver = session.engine().isGameOver();
 
-        if (!sessionResult.events.empty() || hadMotion || hadRest || hasMotion ||
-            hasRest) {
+        // Clients move pieces and count rests themselves, so only a change is
+        // sent, plus a periodic copy.
+        if (!sessionResult.events.empty() || sessionResult.arrived ||
+            room.stateResyncDue(now)) {
             appendBroadcast(
                 room,
                 serializeMatchState(room, sessionResult.events, "ok", "tick"),
                 batch.messages);
+            room.markStateSent(now);
         }
 
         // Normal win (both seats connected) or game-over during soft-disconnect.

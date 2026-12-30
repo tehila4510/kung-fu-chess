@@ -97,7 +97,7 @@ include/
 > `logs/client.log` (`client_main`), mirroring each line to console; MoveLog/Sound use Info-level `tee()`.
 > Ops config: `util/Env` (`loadDotEnv`, `envOr` / `envOrInt` / `envOrUint16`,
 > `serverRole`) — `server_main` / `client_main` load root `.env` (template:
-> `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `TRAFFIC_LOG_INTERVAL_MS` /
+> `.env.example`) for infra (`WS_HOST` / `WS_PORT` / `SERVER_TICK_MS` / `STATE_RESYNC_MS` / `TRAFFIC_LOG_INTERVAL_MS` /
 > `USERS_DATABASE_URL` / `REDIS_URL` / `CONTAINER_ID` / `SERVER_ROLE` /
 > log paths / `SOUNDS_DIR`), session tickets
 > (`SESSION_TICKET_SECRET` required / `SESSION_TICKET_TTL_S` /

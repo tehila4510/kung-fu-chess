@@ -92,14 +92,10 @@ TEST_CASE("A server tick advances games by the elapsed time") {
     // Two cells: 2000 ms of travel.
     WebSocketServerTestPeer::invokeOnMessage(server, a, "WMe2e4");
 
+    // Longer than the resend interval, so the next tick sends the state.
+    std::this_thread::sleep_for(milliseconds(1100));
     WebSocketServerTestPeer::invokeTickWithDueReport(server);
     REQUIRE_FALSE(progress.empty());
-    CHECK(progress.back() < 0.05);
-
-    std::this_thread::sleep_for(milliseconds(200));
-    progress.clear();
-    WebSocketServerTestPeer::invokeTickWithDueReport(server);
-    REQUIRE_FALSE(progress.empty());
-    // At least 200 of 2000 ms; a fixed 50 ms step would give 0.05.
-    CHECK(progress.back() >= 0.099);
+    // At least 1100 of 2000 ms; a fixed 50 ms step would give 0.025.
+    CHECK(progress.back() >= 0.549);
 }

@@ -13,6 +13,8 @@ struct SessionResult {
     bool accepted = false;
     std::string reason;
     std::vector<GameEvent> events;
+    // A tick landed at least one piece, with or without a capture.
+    bool arrived = false;
 };
 
 // Thin facade over GameEngine: invokes existing logic and publishes Bus events.

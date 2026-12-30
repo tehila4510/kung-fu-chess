@@ -6,13 +6,19 @@ int MatchRoom::reconnectTimeoutMs() {
     return envOrInt("RECONNECT_TIMEOUT_MS", kDefaultReconnectTimeoutMs);
 }
 
+int MatchRoom::stateResyncMs() {
+    return envOrInt("STATE_RESYNC_MS", kDefaultStateResyncMs);
+}
+
 MatchRoom::MatchRoom(int matchId, UserService& users, MoveLogSubscriber* moveLog,
                      SoundSubscriber* sound, Logger* logger)
     : matchId_(matchId),
       rating_(users, logger),
       moveLog_(moveLog),
       sound_(sound) {
-    clock_.elapsedMs(std::chrono::steady_clock::now());
+    const TimePoint created = std::chrono::steady_clock::now();
+    clock_.elapsedMs(created);
+    lastStateSent_ = created;
     if (moveLog_ != nullptr) {
         session_.bus().subscribe(moveLog_);
     }
@@ -46,6 +52,14 @@ const GameSession& MatchRoom::session() const {
 
 SessionResult MatchRoom::advanceTo(TimePoint now) {
     return session_.tick(clock_.elapsedMs(now));
+}
+
+bool MatchRoom::stateResyncDue(TimePoint now) const {
+    return now - lastStateSent_ >= std::chrono::milliseconds(stateResyncMs());
+}
+
+void MatchRoom::markStateSent(TimePoint now) {
+    lastStateSent_ = now;
 }
 
 void MatchRoom::setSessionTicketsRequired(bool required) {

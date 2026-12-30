@@ -106,10 +106,11 @@ TEST_CASE("A move issued between ticks only gets the time after it") {
     MatchFixture f;
     f.command(f.white, "WMe2e4", 10000);
 
-    const auto state = f.tick(10100);
+    // The next periodic state, one second after the command.
+    const auto state = f.tick(11000);
 
     REQUIRE(state.motions.size() == 1);
-    CHECK(state.motions[0].progress == doctest::Approx(0.05));
+    CHECK(state.motions[0].progress == doctest::Approx(0.5));
 }
 
 TEST_CASE("A rejected seat check does not advance the room") {
@@ -118,10 +119,10 @@ TEST_CASE("A rejected seat check does not advance the room") {
 
     CHECK(f.rooms.handleSeatedCommandByUserId("1", 99, "WMd2d4", f.at(9000))
               .errorReason == "not_seated");
-    const auto state = f.tick(1100);
+    const auto state = f.tick(2000);
 
     REQUIRE(state.motions.size() == 1);
-    CHECK(state.motions[0].progress == doctest::Approx(0.05));
+    CHECK(state.motions[0].progress == doctest::Approx(0.5));
 }
 
 TEST_CASE("A capture resolved by a command is reported exactly once") {
@@ -142,7 +143,8 @@ TEST_CASE("A capture resolved by a command is reported exactly once") {
     REQUIRE_FALSE(state.events.empty());
     CHECK((state.events.front().type == GameEventType::PieceCaptured));
     CHECK((state.events.back().type == GameEventType::MoveMade));
-    CHECK(countOf(f.tick(6050), GameEventType::PieceCaptured) == 0);
+    // Nothing new: the capture is not sent a second time.
+    CHECK(f.rooms.tickAll(f.at(6050)).empty());
 }
 
 TEST_CASE("A king captured just before a command ends the match") {
@@ -163,4 +165,56 @@ TEST_CASE("A king captured just before a command ends the match") {
     CHECK(countOf(state, GameEventType::GameEnded) == 1);
     CHECK(f.registry.getClient(f.white)->matchId == -1);
     CHECK(f.registry.getClient(f.black)->matchId == -1);
+}
+
+TEST_CASE("A tick sends nothing while a piece is only moving") {
+    MatchFixture f;
+    f.command(f.white, "WMe2e4", 0);
+
+    CHECK(f.rooms.tickAll(f.at(500)).empty());
+    CHECK(f.rooms.tickAll(f.at(999)).empty());
+    // One second since the last state: both players get a fresh copy.
+    CHECK(f.rooms.tickAll(f.at(1000)).size() == 2);
+    CHECK(f.rooms.tickAll(f.at(1050)).empty());
+}
+
+TEST_CASE("An arrival without a capture is sent once") {
+    MatchFixture f;
+    f.command(f.white, "WMe2e3", 0);
+    f.command(f.black, "BMe7e5", 500);
+
+    const auto state = f.tick(1050);
+    CHECK(state.snapshot.cells[5][4] == "wP");
+    CHECK(state.events.empty());
+
+    // No time passed, so the old arrival must not count again.
+    CHECK(f.rooms.tickAll(f.at(1050)).empty());
+    CHECK(f.rooms.tickAll(f.at(1100)).empty());
+}
+
+TEST_CASE("The end of a rest is not sent") {
+    MatchFixture f;
+    f.command(f.white, "WMe2e3", 0);
+    f.tick(1000);
+    f.tick(3400);
+
+    // The rest ended at about 3500; the client removes it by itself.
+    CHECK(f.rooms.tickAll(f.at(3600)).empty());
+}
+
+TEST_CASE("An idle room still gets the periodic state") {
+    MatchFixture f;
+
+    CHECK(f.rooms.tickAll(f.at(500)).empty());
+    CHECK(f.rooms.tickAll(f.at(1000)).size() == 2);
+    CHECK(f.rooms.tickAll(f.at(1500)).empty());
+    CHECK(f.rooms.tickAll(f.at(2000)).size() == 2);
+}
+
+TEST_CASE("A command restarts the periodic timer") {
+    MatchFixture f;
+    f.command(f.white, "WMe2e4", 800);
+
+    CHECK(f.rooms.tickAll(f.at(1700)).empty());
+    CHECK(f.rooms.tickAll(f.at(1800)).size() == 2);
 }

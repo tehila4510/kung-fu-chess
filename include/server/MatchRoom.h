@@ -40,11 +40,19 @@ public:
 
     static int reconnectTimeoutMs();
 
+    // Fallback when STATE_RESYNC_MS unset.
+    static constexpr int kDefaultStateResyncMs = 1000;
+
+    // How often an unchanged state is sent again, to repair a lost message.
+    static int stateResyncMs();
+
 private:
     int matchId_ = 0;
     GameSession session_;
     // Time already applied to session_; starts when the room is created.
     TickClock clock_;
+    // Last time the whole room got the state.
+    TimePoint lastStateSent_;
     RatingSubscriber rating_;
     MoveLogSubscriber* moveLog_ = nullptr;
     SoundSubscriber* sound_ = nullptr;
@@ -78,6 +86,8 @@ public:
     const GameSession& session() const;
     // Advances the game to `now`; the result holds the events of that time.
     SessionResult advanceTo(TimePoint now);
+    bool stateResyncDue(TimePoint now) const;
+    void markStateSent(TimePoint now);
     void setSessionTicketsRequired(bool required);
     bool sessionTicketsRequired() const;
 

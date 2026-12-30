@@ -181,6 +181,8 @@ SessionResult GameSession::tick(int ms) {
 
     const GameSnapshot before = engine_.snapshot();
     engine_.wait(ms);
+    // Set only here: lastArrivals() keeps the previous value when no time passed.
+    result.arrived = !engine_.lastArrivals().empty();
     const GameSnapshot after = engine_.snapshot();
     publishArrivals(before, after);
     result.events = drainEvents();

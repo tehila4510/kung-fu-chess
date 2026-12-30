@@ -4,8 +4,10 @@
 #include "server/RoomUpdatePublisher.h"
 #include "server/redis/RoomPubSubChannels.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -70,6 +72,8 @@ TEST_CASE("An Auth tick publishes each room update exactly once") {
 
     WebSocketServerTestPeer::setRole(server, ServerRole::Auth);
     channels.clear();
+    // Longer than the resend interval, so this tick has something to publish.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     WebSocketServerTestPeer::invokeTickWithDueReport(server);
 
     REQUIRE(channels.size() == 1);
