@@ -1,7 +1,6 @@
 #include "server/WebSocketServer.h"
 
 #include "auth/PostgresUserRepository.h"
-#include "protocol/LobbyCommandParser.h"
 #include "protocol/StateSerializer.h"
 #include "server/CountingClientTransport.h"
 #include "server/LocalLobbyActions.h"
@@ -227,6 +226,12 @@ void WebSocketServer::buildRoleStrategies() {
         lobby_ = std::make_unique<LocalLobbyActions>(
             roomManager_, matchCoordinator_, registry_, *notifier_, logger_);
     }
+    // Holds references to the two above, so it is rebuilt with them.
+    router_ = std::make_unique<ClientMessageRouter>(
+        registry_, *notifier_, roomManager_, tickets_, *lobby_, *seatRelay_,
+        [this](ConnectionHdl hdl, const std::string& line) {
+            handleAuth(hdl, line);
+        });
 }
 
 bool WebSocketServer::publishControl(const AuthInboxEnvelope& envelope) {
@@ -360,47 +365,6 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
     }
 }
 
-void WebSocketServer::handleBindRoom(ConnectionHdl hdl, const std::string& line) {
-    ClientConn* client = registry_.getClient(hdl);
-    if (client == nullptr || client->state != ClientState::Seated ||
-        client->matchId < 0) {
-        notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
-        return;
-    }
-
-    // BIND_ROOM <roomId> <sessionTicket>
-    const std::string rest = line.substr(10);
-    const auto space = rest.find(' ');
-    if (space == std::string::npos || space == 0 || space + 1 >= rest.size()) {
-        notifier_->send(hdl, protocol::serializeErrorJson("invalid_ticket"));
-        return;
-    }
-    const std::string roomId = rest.substr(0, space);
-    const std::string ticket = rest.substr(space + 1);
-    const std::string expectedRoomId = std::to_string(client->matchId);
-
-    if (client->roomBound && client->boundRoomId == expectedRoomId &&
-        roomId == expectedRoomId) {
-        notifier_->send(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
-        return;
-    }
-
-    if (roomId != expectedRoomId) {
-        notifier_->send(hdl, protocol::serializeErrorJson("ticket_mismatch"));
-        return;
-    }
-
-    const SessionTicketStatus status =
-        tickets_.validate(ticket, client->userId, expectedRoomId);
-    if (status != SessionTicketStatus::Ok) {
-        notifier_->send(hdl, protocol::serializeErrorJson(toString(status)));
-        return;
-    }
-
-    registry_.setRoomBound(hdl, expectedRoomId);
-    notifier_->send(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
-}
-
 void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
     try {
         const AuthCommandResult auth = auth_.handle(line);
@@ -503,86 +467,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         }
 #endif
 
-        if (client->state == ClientState::PendingAuth) {
-            handleAuth(hdl, line);
-            return;
-        }
-
-        const protocol::LobbyCommand command =
-            protocol::parseLobbyCommand(line);
-
-        if (client->state == ClientState::Viewer) {
-            if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
-                const RoomCommandResult left = roomManager_.leaveSpectator(hdl);
-                if (!left.errorReason.empty()) {
-                    notifier_->send(hdl, protocol::serializeErrorJson(left.errorReason));
-                    return;
-                }
-                notifier_->sendAll(left.messages);
-                return;
-            }
-            if (command.kind != protocol::LobbyCommandKind::Other) {
-                notifier_->send(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
-            } else {
-                notifier_->send(hdl, protocol::serializeErrorJson("viewer_readonly"));
-            }
-            return;
-        }
-
-        const bool preSeat = client->state == ClientState::Authenticated ||
-                             client->state == ClientState::Queued ||
-                             client->state == ClientState::WaitingInRoom;
-        if (preSeat) {
-            using protocol::LobbyCommandKind;
-            const bool needsCode = command.kind == LobbyCommandKind::CreateRoom ||
-                                   command.kind == LobbyCommandKind::JoinRoom;
-            if (needsCode && !command.wellFormed) {
-                notifier_->send(
-                    hdl, protocol::serializeErrorJson("invalid_room_code"));
-            } else if (command.kind == LobbyCommandKind::CreateRoom) {
-                lobby_->createRoom(hdl, command.code);
-            } else if (command.kind == LobbyCommandKind::JoinRoom) {
-                lobby_->joinRoom(hdl, command.code);
-            } else if (command.kind == LobbyCommandKind::LeaveRoom) {
-                lobby_->leaveRoom(hdl);
-            } else if (command.kind == LobbyCommandKind::Play) {
-                lobby_->play(hdl);
-            } else {
-                notifier_->send(hdl,
-                                protocol::serializeErrorJson("not_seated"));
-            }
-            return;
-        }
-
-        if (client->state != ClientState::Seated) {
-            notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
-            return;
-        }
-
-        if (line.rfind("BIND_ROOM ", 0) == 0) {
-            handleBindRoom(hdl, line);
-            return;
-        }
-
-        if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
-            lobby_->resign(hdl);
-            return;
-        }
-
-        SeatCommandRequest seatReq;
-        seatReq.userId = client->userId;
-        seatReq.wire = line;
-        if (!client->boundRoomId.empty()) {
-            seatReq.roomId = client->boundRoomId;
-        } else if (client->matchId >= 0) {
-            seatReq.roomId = std::to_string(client->matchId);
-        }
-        const RoomCommandResult seated = seatRelay_->sendSeatCommand(seatReq);
-        if (!seated.errorReason.empty()) {
-            notifier_->send(hdl, protocol::serializeErrorJson(seated.errorReason));
-            return;
-        }
-        notifier_->sendAll(seated.messages);
+        router_->route(hdl, line);
     } catch (const std::exception& ex) {
         std::ostringstream oss;
         oss << "player=" << player << " state=" << clientStateLabel(state)

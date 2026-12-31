@@ -14,6 +14,7 @@
 #include "auth/AuthController.h"
 #include "auth/IUserRepository.h"
 #include "auth/UserService.h"
+#include "server/ClientMessageRouter.h"
 #include "server/ClientNotifier.h"
 #include "server/ConnectionRegistry.h"
 #include "server/ILobbyActions.h"
@@ -80,6 +81,7 @@ class WebSocketServer {
     RoomManager roomManager_;
     std::unique_ptr<IRoomCommandRelay> seatRelay_;
     std::unique_ptr<ILobbyActions> lobby_;
+    std::unique_ptr<ClientMessageRouter> router_;
     std::unique_ptr<AuthSeatCommandBridge> authSeatBridge_;
     std::unique_ptr<AuthControlBridge> authControlBridge_;
     std::unique_ptr<EdgeRoomUpdateBridge> edgeUpdateBridge_;
@@ -96,7 +98,6 @@ class WebSocketServer {
     void onClose(ConnectionHdl hdl);
     void onMessage(ConnectionHdl hdl, WsServer::message_ptr msg);
     void handleAuth(ConnectionHdl hdl, const std::string& line);
-    void handleBindRoom(ConnectionHdl hdl, const std::string& line);
     void scheduleTick();
     void onTick(const asio::error_code& ec);
 
