@@ -86,6 +86,8 @@ public:
 private:
     void applyMessage(const std::string& raw);
     void enterLobbyStatus();
+    // Names the winner on the final screen; ownColor is '?' for a viewer.
+    void showResult(char winner, char ownColor, const std::string& reason);
     void clearBoardCache();
     void beginAutoReconnect();
     void reconnectWorker();

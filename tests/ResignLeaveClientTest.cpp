@@ -124,3 +124,81 @@ TEST_CASE("RemoteStateSource resign and match_gone phase transitions") {
         CHECK(source.isPlayVisible());
     }
 }
+
+namespace {
+
+std::string wonStateJson(const std::string& reason, char winner) {
+    return std::string(R"({"type":"state","status":"ok","reason":")") + reason +
+           R"(","gameOver":true,"board":[],"motions":[],"rests":[],)" +
+           R"("events":[{"type":"GameEnded","color":")" + winner + R"("}]})";
+}
+
+void welcome(client::InboundMessageQueue& queue,
+             client::RemoteStateSource& source, char color) {
+    queue.push(std::string(R"({"type":"welcome","color":")") + color +
+               R"(","whiteUsername":"ann","blackUsername":"ben"})");
+    source.advance(0);
+}
+
+}  // namespace
+
+TEST_CASE("RemoteStateSource names the winner") {
+    client::InboundMessageQueue queue;
+    client::RemoteStateSource source(queue);
+    source.setIdentity("ann", 1200);
+
+    SUBCASE("viewer, resignation") {
+        welcome(queue, source, '?');
+        REQUIRE(source.blackUsername() == "ben");
+        queue.push(wonStateJson("player_resigned", 'B'));
+        source.advance(0);
+        CHECK(source.bannerText() == "BLACK WINS");
+        CHECK(source.statusLine() ==
+              "ben (Black) wins by resignation. Click Play or Room.");
+    }
+
+    SUBCASE("viewer, king captured") {
+        welcome(queue, source, '?');
+        queue.push(wonStateJson("tick", 'W'));
+        source.advance(0);
+        CHECK(source.bannerText() == "WHITE WINS");
+        CHECK(source.statusLine() == "ann (White) wins. Click Play or Room.");
+    }
+
+    SUBCASE("players, king captured") {
+        welcome(queue, source, 'W');
+        std::string banner = "YOU WIN";
+        std::string status = "You win!";
+        char winner = 'W';
+        SUBCASE("winner") {}
+        SUBCASE("loser") {
+            winner = 'B';
+            banner = "YOU LOSE";
+            status = "You lose.";
+        }
+        queue.push(wonStateJson("tick", winner));
+        source.advance(0);
+        CHECK(source.bannerText() == banner);
+        CHECK(source.statusLine() == status + " Click Play for a new match.");
+    }
+
+    SUBCASE("a resigning player keeps the resignation wording") {
+        welcome(queue, source, 'W');
+        queue.push(wonStateJson("you_resigned", 'B'));
+        source.advance(0);
+        CHECK(source.bannerText() == "YOU LOSE");
+        CHECK(source.statusLine().find("You resigned") != std::string::npos);
+    }
+
+    SUBCASE("match_gone after the result keeps the final screen") {
+        welcome(queue, source, '?');
+        queue.push(wonStateJson("player_resigned", 'B'));
+        queue.push(R"({"type":"error","reason":"match_gone"})");
+        source.advance(0);
+        CHECK(source.phase() == client::MatchPhase::Lobby);
+        CHECK(source.isPlayVisible());
+        CHECK(source.isGameOver());
+        CHECK(source.bannerText() == "BLACK WINS");
+        CHECK(source.blackUsername() == "ben");
+    }
+}

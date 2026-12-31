@@ -216,6 +216,35 @@ void RemoteStateSource::enterLobbyStatus() {
                   std::to_string(rating_) + ". Click Play or Room.";
 }
 
+void RemoteStateSource::showResult(char winner, char ownColor,
+                                   const std::string& reason) {
+    if (winner != 'W' && winner != 'B') {
+        return;
+    }
+    const std::string color = winner == 'W' ? "White" : "Black";
+    if (ownColor == 'W' || ownColor == 'B') {
+        const bool won = ownColor == winner;
+        bannerText_ = won ? "YOU WIN" : "YOU LOSE";
+        // Resignation and timeout already have their own wording.
+        if (reason != "you_resigned" && reason != "opponent_resigned" &&
+            reason != "disconnect_timeout") {
+            statusLine_ = std::string(won ? "You win!" : "You lose.") +
+                          " Click Play for a new match.";
+        }
+        return;
+    }
+    bannerText_ = winner == 'W' ? "WHITE WINS" : "BLACK WINS";
+    const std::string& name = winner == 'W' ? whiteUsername_ : blackUsername_;
+    statusLine_ = name.empty() ? color : name + " (" + color + ")";
+    statusLine_ += " wins";
+    if (reason == "player_resigned") {
+        statusLine_ += " by resignation";
+    } else if (reason == "disconnect_timeout") {
+        statusLine_ += " by disconnect timeout";
+    }
+    statusLine_ += ". Click Play or Room.";
+}
+
 void RemoteStateSource::applyOpponentDisconnected(int secondsRemaining) {
     phase_ = MatchPhase::OpponentDisconnected;
     opponentSecondsRemaining_ = secondsRemaining;
@@ -327,6 +356,8 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                           ". Room bound.";
             break;
         case protocol::RemoteMessageKind::State: {
+            // The branches below clear the colour when the match is over.
+            const char ownColor = assignedColor_;
             const bool keepOpponentBanner =
                 phase_ == MatchPhase::OpponentDisconnected &&
                 !message.state.gameOver;
@@ -396,6 +427,13 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 bannerText_ = "GAME OVER";
                 statusLine_ = "Game over. Click Play for a new match.";
             }
+            if (snapshot_.gameOver) {
+                for (const GameEvent& event : message.state.events) {
+                    if (event.type == GameEventType::GameEnded) {
+                        showResult(event.color, ownColor, message.state.reason);
+                    }
+                }
+            }
             if (bus_ != nullptr) {
                 for (const GameEvent& event : message.state.events) {
                     bus_->publish(event);
@@ -429,6 +467,11 @@ void RemoteStateSource::applyMessage(const std::string& raw) {
                 roomCode_.clear();
                 statusLine_ = "No match found. Click Play to try again.";
             } else if (message.reason == "match_gone") {
+                // It follows the final state: keep that screen and its result.
+                if (snapshot_.gameOver && (phase_ == MatchPhase::Lobby ||
+                                           phase_ == MatchPhase::Disconnected)) {
+                    break;
+                }
                 enterLobbyStatus();
                 statusLine_ = "Match ended. Click Play or Room.";
             } else if (message.reason == "awaiting_reconnect") {
