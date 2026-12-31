@@ -19,9 +19,17 @@ AuthControlBridge::AuthControlBridge(
       rooms_(rooms),
       authContainerId_(std::move(authContainerId)),
       post_(std::move(post)),
-      logger_(logger) {}
+      logger_(logger) {
+    // Auth holds no connections, so the Edge has to free the user.
+    rooms_.setUserReleasedHandler([this](std::int64_t userId) {
+        EdgeClientDirective directive;
+        directive.setState = "clear_seat";
+        publishToUserEdge(userId, std::move(directive));
+    });
+}
 
 AuthControlBridge::~AuthControlBridge() {
+    rooms_.setUserReleasedHandler({});
     stop();
 }
 

@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -72,6 +73,10 @@ class RoomManager {
 
     using TimePoint = MatchRoom::TimePoint;
 
+public:
+    using UserReleasedFn = std::function<void(std::int64_t userId)>;
+
+private:
     ConnectionRegistry& registry_;
     UserService& users_;
     SessionTicketService& tickets_;
@@ -85,6 +90,7 @@ class RoomManager {
     std::unordered_map<std::string, WaitingRoom> waitingByCode_;
     std::unordered_map<std::string, int> liveCodeToMatchId_;
     std::unordered_map<int, std::string> matchIdToCode_;
+    UserReleasedFn onUserReleased_;
 
     void logInfo(const std::string& component, const std::string& message) const;
 
@@ -171,6 +177,9 @@ public:
     std::vector<OutboundMessage> tickAll(TimePoint now);
     std::vector<RoomMessageBatch> tickAllGrouped(TimePoint now);
     void clear();
+    // Called when a finished or torn down match lets go of a player or viewer.
+    // Needed where their connection is not in this server's registry.
+    void setUserReleasedHandler(UserReleasedFn handler);
 };
 
 #endif

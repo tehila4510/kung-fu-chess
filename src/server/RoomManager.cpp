@@ -109,6 +109,13 @@ void RoomManager::clearSeatUser(std::int64_t userId) {
     if (hdl.has_value()) {
         registry_.clearSeat(*hdl);
     }
+    if (onUserReleased_) {
+        onUserReleased_(userId);
+    }
+}
+
+void RoomManager::setUserReleasedHandler(UserReleasedFn handler) {
+    onUserReleased_ = std::move(handler);
 }
 
 ClientConn* RoomManager::clientForUserId(std::int64_t userId) {
@@ -161,9 +168,6 @@ void RoomManager::clearConnectedSeats(MatchRoom& room) {
 void RoomManager::detachSpectators(MatchRoom& room,
                                    std::vector<OutboundMessage>* out) {
     for (const std::int64_t spectatorId : room.spectators()) {
-        if (clientForUserId(spectatorId) == nullptr) {
-            continue;
-        }
         if (out != nullptr) {
             out->push_back(
                 toUserId(spectatorId, protocol::serializeErrorJson("match_gone")));

@@ -9,6 +9,7 @@
 #include "server/redis/RoomPubSubChannels.h"
 #include "server/redis/SessionTicketService.h"
 
+#include <algorithm>
 #include <map>
 #include <sstream>
 #include <string>
@@ -166,5 +167,109 @@ TEST_CASE("AuthControlBridge viewers receive the room updates") {
         const auto batches = fixture.rooms.tickAllGrouped(later);
         REQUIRE(batches.size() == 1);
         CHECK(countFor(batches.front().messages, 3) == 1);
+    }
+}
+
+namespace {
+
+// Users the Edge was told to free, in publish order.
+std::vector<std::int64_t> releasedUsers(const RecordingPublisher& publisher) {
+    std::vector<std::int64_t> users;
+    for (const Published& item : publisher.published) {
+        const auto envelope = parseEdgeInboxEnvelope(item.message);
+        if (!envelope.has_value()) {
+            continue;
+        }
+        for (const EdgeClientDirective& directive : envelope->directives) {
+            if (directive.setState == "clear_seat") {
+                users.push_back(directive.userId);
+            }
+        }
+    }
+    return users;
+}
+
+bool released(const RecordingPublisher& publisher, std::int64_t userId) {
+    const std::vector<std::int64_t> users = releasedUsers(publisher);
+    return std::find(users.begin(), users.end(), userId) != users.end();
+}
+
+}  // namespace
+
+TEST_CASE("AuthControlBridge frees everyone when a match ends") {
+    BridgeFixture fixture;
+    fixture.repo.insertUser("carol", "hash", 1200);  // userId 3
+    fixture.routing.setUserEdge(3, "edge-2");
+    fixture.send("join_room", 3, "carol", "", "PAIR1");
+    fixture.publisher.published.clear();
+    auto now = std::chrono::steady_clock::now();
+
+    SUBCASE("resign: both players and the viewer") {
+        fixture.send("resign", 1, "alice", "1");
+        CHECK(released(fixture.publisher, 1));
+        CHECK(released(fixture.publisher, 2));
+        CHECK(released(fixture.publisher, 3));
+    }
+
+    SUBCASE("king captured") {
+        const std::pair<std::int64_t, const char*> moves[] = {
+            // On this board the kings are on the d file and the queens on e.
+            {1, "WMc2c3"}, {2, "BMd7d5"}, {1, "WMb2b4"},
+            {2, "BMe8a4"}, {2, "BMa4d1"}};
+        for (const auto& move : moves) {
+            // Two steps: the previous piece lands in the first one, and its
+            // rest only starts counting from there.
+            now += std::chrono::seconds(20);
+            fixture.rooms.tickAllGrouped(now);
+            now += std::chrono::seconds(20);
+            const RoomCommandResult result =
+                fixture.rooms.handleSeatedCommandByUserId("1", move.first,
+                                                          move.second, now);
+            REQUIRE(result.errorReason.empty());
+            for (const OutboundMessage& message : result.messages) {
+                REQUIRE(message.payload.find("rejected") == std::string::npos);
+            }
+        }
+        CHECK(releasedUsers(fixture.publisher).empty());
+
+        now += std::chrono::seconds(20);
+        fixture.rooms.tickAllGrouped(now);
+        CHECK(released(fixture.publisher, 1));
+        CHECK(released(fixture.publisher, 2));
+        CHECK(released(fixture.publisher, 3));
+    }
+
+    SUBCASE("disconnect timeout: the absent player is not addressed") {
+        const auto past = now - std::chrono::milliseconds(
+                                    MatchRoom::reconnectTimeoutMs() + 1000);
+        fixture.rooms.markSeatDisconnectedByUserId(1, 1, past);
+        CHECK(releasedUsers(fixture.publisher).empty());
+
+        fixture.rooms.tickAllGrouped(now);
+        CHECK_FALSE(released(fixture.publisher, 1));
+        CHECK(released(fixture.publisher, 2));
+        CHECK(released(fixture.publisher, 3));
+    }
+
+    SUBCASE("both players disconnect: the viewer is freed") {
+        fixture.rooms.markSeatDisconnectedByUserId(1, 1, now);
+        fixture.rooms.markSeatDisconnectedByUserId(1, 2, now);
+        CHECK(released(fixture.publisher, 3));
+    }
+
+    SUBCASE("a destroyed bridge is no longer called") {
+        RecordingPublisher other;
+        {
+            AuthControlBridge shortLived{other,
+                                         "redis://127.0.0.1:1",
+                                         fixture.routing,
+                                         fixture.coordinator,
+                                         fixture.rooms,
+                                         "auth-1",
+                                         nullptr};
+        }
+        fixture.rooms.resignSeatByUserId(1);
+        CHECK(other.published.empty());
+        CHECK(fixture.publisher.published.empty());
     }
 }
