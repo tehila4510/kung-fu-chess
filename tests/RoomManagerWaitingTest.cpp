@@ -436,7 +436,9 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         CHECK(f.registry.getClient(f.third)->state == ClientState::Authenticated);
     }
 
-    SUBCASE("stale spectator hdl skipped in broadcast") {
+    SUBCASE("a spectator who left is not in the broadcast") {
+        // The order onClose uses.
+        f.rooms.removeSpectator(matchId, f.third);
         f.registry.removeConnection(f.third);
         const RoomCommandResult moved =
             f.rooms.handleSeatedCommand(f.host, "WMe2e4");
@@ -446,6 +448,16 @@ TEST_CASE("RoomManager spectator broadcast and disconnect isolation") {
         CHECK(messagesContainFor(moved.messages, 1,
                                  protocol::RemoteMessageKind::State));
         CHECK(messagesContainFor(moved.messages, 2,
+                                 protocol::RemoteMessageKind::State));
+    }
+
+    // On a split deployment the connection lives on an Edge, not here.
+    SUBCASE("a spectator without a local connection still gets the broadcast") {
+        f.registry.removeConnection(f.third);
+        const RoomCommandResult moved =
+            f.rooms.handleSeatedCommand(f.host, "WMe2e4");
+        CHECK(moved.errorReason.empty());
+        CHECK(messagesContainFor(moved.messages, 3,
                                  protocol::RemoteMessageKind::State));
     }
 }

@@ -132,3 +132,39 @@ TEST_CASE("AuthControlBridge delivers each room message once") {
         fixture.checkDeliveredOnce();
     }
 }
+
+// Auth holds the match but no connections: its updates must still name viewers.
+TEST_CASE("AuthControlBridge viewers receive the room updates") {
+    BridgeFixture fixture;
+    fixture.repo.insertUser("carol", "hash", 1200);  // userId 3
+    fixture.routing.setUserEdge(3, "edge-2");
+    fixture.send("join_room", 3, "carol", "", "PAIR1");
+    const auto now = std::chrono::steady_clock::now();
+
+    const auto countFor = [](const std::vector<OutboundMessage>& messages,
+                             std::int64_t userId) {
+        int count = 0;
+        for (const OutboundMessage& message : messages) {
+            if (message.userId == userId) {
+                ++count;
+            }
+        }
+        return count;
+    };
+
+    SUBCASE("after a move") {
+        const RoomCommandResult moved =
+            fixture.rooms.handleSeatedCommandByUserId("1", 1, "WMe2e4", now);
+        REQUIRE(moved.errorReason.empty());
+        CHECK(countFor(moved.messages, 3) == 1);
+    }
+
+    SUBCASE("on the periodic tick, once per viewer even after joining twice") {
+        fixture.send("join_room", 3, "carol", "", "PAIR1");
+        const auto later =
+            now + std::chrono::milliseconds(MatchRoom::stateResyncMs() + 1000);
+        const auto batches = fixture.rooms.tickAllGrouped(later);
+        REQUIRE(batches.size() == 1);
+        CHECK(countFor(batches.front().messages, 3) == 1);
+    }
+}

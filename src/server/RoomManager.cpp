@@ -142,10 +142,10 @@ void RoomManager::appendBroadcast(const MatchRoom& room,
     if (room.isBlackConnected() && room.blackUserId() > 0) {
         out.push_back(toUserId(room.blackUserId(), payload));
     }
+    // Delivery skips users without a connection. On a split deployment the
+    // connections are on the Edge, so this server cannot filter by them.
     for (const std::int64_t spectatorId : room.spectators()) {
-        if (clientForUserId(spectatorId) != nullptr) {
-            out.push_back(toUserId(spectatorId, payload));
-        }
+        out.push_back(toUserId(spectatorId, payload));
     }
 }
 
