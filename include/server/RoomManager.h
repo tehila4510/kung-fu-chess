@@ -6,6 +6,7 @@
 #include "bus/SoundSubscriber.h"
 #include "server/ConnectionRegistry.h"
 #include "server/MatchRoom.h"
+#include "server/OutboundMessage.h"
 #include "server/redis/IGameAllocator.h"
 #include "server/redis/IRoutingStore.h"
 #include "server/redis/SessionTicketService.h"
@@ -21,13 +22,6 @@
 
 class Logger;
 struct GameEvent;
-
-struct OutboundMessage {
-    // Monolith adapter (WebSocketServer::sendAll) maps userId → ConnectionHdl
-    // via ConnectionRegistry. Edge/Auth relay will publish by userId/roomId.
-    std::int64_t userId = 0;
-    std::string payload;
-};
 
 struct RoomCommandResult {
     std::vector<OutboundMessage> messages;

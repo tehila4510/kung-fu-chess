@@ -14,6 +14,7 @@
 #include "auth/AuthController.h"
 #include "auth/IUserRepository.h"
 #include "auth/UserService.h"
+#include "server/ClientNotifier.h"
 #include "server/ConnectionRegistry.h"
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
@@ -61,6 +62,8 @@ class WebSocketServer {
     UserService users_;
     AuthController auth_;
     ConnectionRegistry registry_;
+    // Built in the constructor, once clientTransport_ exists.
+    std::unique_ptr<ClientNotifier> notifier_;
     std::unique_ptr<RedisClient> redis_;
     std::unique_ptr<IMessagePublisher> injectedPublisher_;
     // Counting wrapper over injectedPublisher_ or redis_; null without either.
@@ -92,8 +95,6 @@ class WebSocketServer {
     void handleBindRoom(ConnectionHdl hdl, const std::string& line);
     void scheduleTick();
     void onTick(const asio::error_code& ec);
-    void sendJson(ConnectionHdl hdl, const std::string& payload);
-    void sendAll(const std::vector<OutboundMessage>& messages);
 
 public:
     // usersRepo nullptr → PostgresUserRepository.

@@ -127,6 +127,8 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
     }
     clientTransport_ = std::make_unique<CountingClientTransport>(
         std::move(transport), traffic_);
+    notifier_ =
+        std::make_unique<ClientNotifier>(registry_, *clientTransport_);
 
     trafficReporter_ = std::make_unique<TrafficReporter>(
         traffic_, logger_, TrafficReporter::configuredIntervalMs(),
@@ -217,28 +219,11 @@ bool WebSocketServer::publishControl(const AuthInboxEnvelope& envelope) {
     return publishAuthInbox(*publisher_, authContainerId_, envelope);
 }
 
-void WebSocketServer::sendJson(ConnectionHdl hdl, const std::string& payload) {
-    clientTransport_->send(hdl, payload);
-}
-
-void WebSocketServer::sendAll(const std::vector<OutboundMessage>& messages) {
-    for (const OutboundMessage& message : messages) {
-        if (message.userId <= 0) {
-            continue;
-        }
-        const auto hdl = registry_.hdlForUserId(message.userId);
-        if (!hdl.has_value()) {
-            continue;
-        }
-        sendJson(*hdl, message.payload);
-    }
-}
-
 void WebSocketServer::onOpen(ConnectionHdl hdl) {
     // Accept all connections. Players AUTH then PLAY or CREATE/JOIN_ROOM.
     // Live-code JOIN seats Viewer spectators. Do not reject with server_full.
     registry_.registerConnection(hdl);
-    sendJson(hdl, protocol::serializeAuthRequiredJson());
+    notifier_->send(hdl, protocol::serializeAuthRequiredJson());
     std::ostringstream oss;
     oss << "Client connected — AUTH required (" << registry_.size()
         << " connected)";
@@ -312,7 +297,7 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
         } else if (client.state == ClientState::Seated && client.matchId >= 0) {
             const SoftDisconnectOutcome soft = roomManager_.markSeatDisconnected(
                 client.matchId, hdl, std::chrono::steady_clock::now());
-            sendAll(soft.messages);
+            notifier_->sendAll(soft.messages);
             if (soft.kind == SoftDisconnectOutcome::Kind::SoftMarked) {
                 std::ostringstream oss;
                 oss << "Player " << client.username
@@ -362,7 +347,7 @@ void WebSocketServer::handleBindRoom(ConnectionHdl hdl, const std::string& line)
     ClientConn* client = registry_.getClient(hdl);
     if (client == nullptr || client->state != ClientState::Seated ||
         client->matchId < 0) {
-        sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+        notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
         return;
     }
 
@@ -370,7 +355,7 @@ void WebSocketServer::handleBindRoom(ConnectionHdl hdl, const std::string& line)
     const std::string rest = line.substr(10);
     const auto space = rest.find(' ');
     if (space == std::string::npos || space == 0 || space + 1 >= rest.size()) {
-        sendJson(hdl, protocol::serializeErrorJson("invalid_ticket"));
+        notifier_->send(hdl, protocol::serializeErrorJson("invalid_ticket"));
         return;
     }
     const std::string roomId = rest.substr(0, space);
@@ -379,31 +364,31 @@ void WebSocketServer::handleBindRoom(ConnectionHdl hdl, const std::string& line)
 
     if (client->roomBound && client->boundRoomId == expectedRoomId &&
         roomId == expectedRoomId) {
-        sendJson(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
+        notifier_->send(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
         return;
     }
 
     if (roomId != expectedRoomId) {
-        sendJson(hdl, protocol::serializeErrorJson("ticket_mismatch"));
+        notifier_->send(hdl, protocol::serializeErrorJson("ticket_mismatch"));
         return;
     }
 
     const SessionTicketStatus status =
         tickets_.validate(ticket, client->userId, expectedRoomId);
     if (status != SessionTicketStatus::Ok) {
-        sendJson(hdl, protocol::serializeErrorJson(toString(status)));
+        notifier_->send(hdl, protocol::serializeErrorJson(toString(status)));
         return;
     }
 
     registry_.setRoomBound(hdl, expectedRoomId);
-    sendJson(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
+    notifier_->send(hdl, protocol::serializeRoomBoundJson(expectedRoomId));
 }
 
 void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
     try {
         const AuthCommandResult auth = auth_.handle(line);
         if (!auth.ok) {
-            sendJson(hdl, protocol::serializeErrorJson(auth.reason));
+            notifier_->send(hdl, protocol::serializeErrorJson(auth.reason));
             return;
         }
 
@@ -412,7 +397,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
             return;
         }
         if (client->state != ClientState::PendingAuth) {
-            sendJson(hdl, protocol::serializeErrorJson("already_authenticated"));
+            notifier_->send(hdl, protocol::serializeErrorJson("already_authenticated"));
             return;
         }
 
@@ -430,7 +415,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
                                 std::string("setUserEdge failed: ") + ex.what());
                 }
             }
-            sendAll(rebind.messages);
+            notifier_->sendAll(rebind.messages);
             std::ostringstream oss;
             oss << "Player " << auth.username << " rebound to match "
                 << rebind.matchId << " as " << rebind.color;
@@ -439,7 +424,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
         }
 
         if (registry_.usernameAlreadyConnected(auth.username)) {
-            sendJson(hdl, protocol::serializeErrorJson("already_logged_in"));
+            notifier_->send(hdl, protocol::serializeErrorJson("already_logged_in"));
             return;
         }
 
@@ -455,7 +440,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
                             std::string("setUserEdge failed: ") + ex.what());
             }
         }
-        sendJson(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
+        notifier_->send(hdl, protocol::serializeAuthOkJson(auth.username, auth.rating,
                                                     "player"));
         if (role_ == ServerRole::Edge && auth.userId > 0) {
             AuthInboxEnvelope env;
@@ -473,7 +458,7 @@ void WebSocketServer::handleAuth(ConnectionHdl hdl, const std::string& line) {
     } catch (const std::exception& ex) {
         logger_.log(LogLevel::Error, "Auth",
                     std::string("AUTH failed: ") + ex.what(), std::cerr);
-        sendJson(hdl, protocol::serializeErrorJson("runtime_error"));
+        notifier_->send(hdl, protocol::serializeErrorJson("runtime_error"));
     }
 }
 
@@ -513,16 +498,16 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                 const RoomCommandResult left = roomManager_.leaveSpectator(hdl);
                 if (!left.errorReason.empty()) {
-                    sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
+                    notifier_->send(hdl, protocol::serializeErrorJson(left.errorReason));
                     return;
                 }
-                sendAll(left.messages);
+                notifier_->sendAll(left.messages);
                 return;
             }
             if (command.kind != protocol::LobbyCommandKind::Other) {
-                sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
+                notifier_->send(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
             } else {
-                sendJson(hdl, protocol::serializeErrorJson("viewer_readonly"));
+                notifier_->send(hdl, protocol::serializeErrorJson("viewer_readonly"));
             }
             return;
         }
@@ -539,28 +524,28 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 env.rating = client->rating;
                 if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
                     if (!command.wellFormed) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("invalid_room_code"));
                         return;
                     }
                     env.type = "create_room";
                     env.code = command.code;
                     if (!publishControl(env)) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                     }
                     return;
                 }
                 if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
                     if (!command.wellFormed) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("invalid_room_code"));
                         return;
                     }
                     env.type = "join_room";
                     env.code = command.code;
                     if (!publishControl(env)) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                     }
                     return;
@@ -568,19 +553,19 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                     env.type = "leave_room";
                     if (!publishControl(env)) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                     }
                     return;
                 }
                 if (command.kind == protocol::LobbyCommandKind::Play) {
                     if (client->state == ClientState::WaitingInRoom) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("already_in_room"));
                         return;
                     }
                     if (client->state == ClientState::Queued) {
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("already_searching"));
                         return;
                     }
@@ -588,60 +573,60 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                     env.type = "play";
                     if (!publishControl(env)) {
                         registry_.setAuthenticatedFromQueue(hdl);
-                        sendJson(hdl,
+                        notifier_->send(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                         return;
                     }
                     return;
                 }
-                sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+                notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
                 return;
             }
             if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
                 if (!command.wellFormed) {
-                    sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                    notifier_->send(hdl, protocol::serializeErrorJson("invalid_room_code"));
                     return;
                 }
                 const RoomCommandResult created =
                     roomManager_.createWaitingRoom(hdl, command.code);
                 if (!created.errorReason.empty()) {
-                    sendJson(hdl, protocol::serializeErrorJson(created.errorReason));
+                    notifier_->send(hdl, protocol::serializeErrorJson(created.errorReason));
                     return;
                 }
-                sendAll(created.messages);
+                notifier_->sendAll(created.messages);
                 return;
             }
             if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
                 if (!command.wellFormed) {
-                    sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
+                    notifier_->send(hdl, protocol::serializeErrorJson("invalid_room_code"));
                     return;
                 }
                 const RoomCommandResult joined =
                     roomManager_.joinWaitingRoom(hdl, command.code);
                 if (!joined.errorReason.empty()) {
-                    sendJson(hdl, protocol::serializeErrorJson(joined.errorReason));
+                    notifier_->send(hdl, protocol::serializeErrorJson(joined.errorReason));
                     return;
                 }
-                sendAll(joined.messages);
+                notifier_->sendAll(joined.messages);
                 return;
             }
             if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                 const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
                 if (!left.errorReason.empty()) {
-                    sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
+                    notifier_->send(hdl, protocol::serializeErrorJson(left.errorReason));
                     return;
                 }
-                sendAll(left.messages);
+                notifier_->sendAll(left.messages);
                 return;
             }
             if (command.kind == protocol::LobbyCommandKind::Play) {
                 if (client->state == ClientState::WaitingInRoom) {
-                    sendJson(hdl, protocol::serializeErrorJson("already_in_room"));
+                    notifier_->send(hdl, protocol::serializeErrorJson("already_in_room"));
                     return;
                 }
                 const MatchPlayResult play = matchCoordinator_.play(hdl);
                 if (play.kind == MatchPlayResult::Kind::Rejected) {
-                    sendJson(hdl, protocol::serializeErrorJson(play.rejectReason));
+                    notifier_->send(hdl, protocol::serializeErrorJson(play.rejectReason));
                     return;
                 }
                 const ClientConn* after = registry_.getClient(hdl);
@@ -652,18 +637,18 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                     logger_.log(LogLevel::Info, "Matchmaking", oss.str());
                 }
                 if (play.kind == MatchPlayResult::Kind::Searching) {
-                    sendJson(hdl, protocol::serializeSearchingJson());
+                    notifier_->send(hdl, protocol::serializeSearchingJson());
                     return;
                 }
-                sendAll(roomManager_.createMatch(play.white, play.black, true));
+                notifier_->sendAll(roomManager_.createMatch(play.white, play.black, true));
                 return;
             }
-            sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
             return;
         }
 
         if (client->state != ClientState::Seated) {
-            sendJson(hdl, protocol::serializeErrorJson("not_seated"));
+            notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
             return;
         }
 
@@ -686,17 +671,17 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                     env.roomId = std::to_string(client->matchId);
                 }
                 if (!publishControl(env)) {
-                    sendJson(hdl,
+                    notifier_->send(hdl,
                              protocol::serializeErrorJson("relay_unavailable"));
                 }
                 return;
             }
             const RoomCommandResult resigned = roomManager_.resignSeat(hdl);
             if (!resigned.errorReason.empty()) {
-                sendJson(hdl, protocol::serializeErrorJson(resigned.errorReason));
+                notifier_->send(hdl, protocol::serializeErrorJson(resigned.errorReason));
                 return;
             }
-            sendAll(resigned.messages);
+            notifier_->sendAll(resigned.messages);
             return;
         }
 
@@ -710,10 +695,10 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         }
         const RoomCommandResult seated = seatRelay_->sendSeatCommand(seatReq);
         if (!seated.errorReason.empty()) {
-            sendJson(hdl, protocol::serializeErrorJson(seated.errorReason));
+            notifier_->send(hdl, protocol::serializeErrorJson(seated.errorReason));
             return;
         }
-        sendAll(seated.messages);
+        notifier_->sendAll(seated.messages);
     } catch (const std::exception& ex) {
         std::ostringstream oss;
         oss << "player=" << player << " state=" << clientStateLabel(state)
@@ -721,7 +706,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             << "\" what=" << ex.what();
         logger_.log(LogLevel::Error, "Message", oss.str(), std::cerr);
         if (registry_.getClient(hdl) != nullptr) {
-            sendJson(hdl, protocol::serializeRecoverableInternalErrorJson(
+            notifier_->send(hdl, protocol::serializeRecoverableInternalErrorJson(
                               wasSeated, matchId));
         }
     } catch (...) {
@@ -731,7 +716,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             << "\" what=unknown exception";
         logger_.log(LogLevel::Error, "Message", oss.str(), std::cerr);
         if (registry_.getClient(hdl) != nullptr) {
-            sendJson(hdl, protocol::serializeRecoverableInternalErrorJson(
+            notifier_->send(hdl, protocol::serializeRecoverableInternalErrorJson(
                               wasSeated, matchId));
         }
     }
@@ -775,7 +760,7 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
             logger_.log(LogLevel::Warn, "Matchmaking",
                         "Matchmaking timeout for " + client->username);
         }
-        sendJson(*hdl, protocol::serializeErrorJson("match_not_found"));
+        notifier_->send(*hdl, protocol::serializeErrorJson("match_not_found"));
     }
 
     // The timer fires later than tickMs_, so each room measures the real time.
@@ -784,10 +769,10 @@ void WebSocketServer::onTick(const asio::error_code& ec) {
         for (const RoomMessageBatch& batch : roomManager_.tickAllGrouped(now)) {
             // Once per room: every Edge subscribes to this channel.
             publishRoomUpdates(*publisher_, batch.roomId, batch.messages);
-            sendAll(batch.messages);
+            notifier_->sendAll(batch.messages);
         }
     } else {
-        sendAll(roomManager_.tickAll(now));
+        notifier_->sendAll(roomManager_.tickAll(now));
     }
     scheduleTick();
 }
@@ -818,17 +803,14 @@ int WebSocketServer::run() {
             edgeUpdateBridge_ = std::make_unique<EdgeRoomUpdateBridge>(
                 redisUrl(), postToIo,
                 [this](const std::vector<OutboundMessage>& messages) {
-                    sendAll(messages);
+                    notifier_->sendAll(messages);
                 },
                 &logger_);
             edgeUpdateBridge_->start();
             edgeInboxBridge_ = std::make_unique<EdgeInboxBridge>(
                 redisUrl(), registry_, containerId_, postToIo,
                 [this](std::int64_t userId, const std::string& payload) {
-                    const auto hdl = registry_.hdlForUserId(userId);
-                    if (hdl.has_value()) {
-                        sendJson(*hdl, payload);
-                    }
+                    notifier_->sendToUser(userId, payload);
                 },
                 &logger_);
             edgeInboxBridge_->start();

@@ -68,7 +68,7 @@ void WebSocketServerTestPeer::invokeOnClose(WebSocketServer& server,
 
 void WebSocketServerTestPeer::invokeSendAll(
     WebSocketServer& server, const std::vector<OutboundMessage>& messages) {
-    server.sendAll(messages);
+    server.notifier_->sendAll(messages);
 }
 
 ConnectionHdl makeTestHdl(std::shared_ptr<void>& alive) {

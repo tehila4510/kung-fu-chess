@@ -190,6 +190,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
     add_executable(KungFuChessServer
         src/server_main.cpp
         src/server/WebSocketServer.cpp
+        src/server/ClientNotifier.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
@@ -292,8 +293,10 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/AuthControlDeliveryTest.cpp
         tests/WebSocketServerRoutingTest.cpp
         tests/LobbyCommandParserTest.cpp
+        tests/ClientNotifierTest.cpp
         tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
+        src/server/ClientNotifier.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
