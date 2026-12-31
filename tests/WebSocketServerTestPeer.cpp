@@ -35,6 +35,7 @@ bool WebSocketServerTestPeer::invokePublishControl(
 void WebSocketServerTestPeer::setRole(WebSocketServer& server,
                                       ServerRole role) {
     server.role_ = role;
+    server.buildRoleStrategies();
 }
 
 void WebSocketServerTestPeer::invokeTickWithDueReport(WebSocketServer& server) {

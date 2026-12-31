@@ -16,6 +16,7 @@
 #include "auth/UserService.h"
 #include "server/ClientNotifier.h"
 #include "server/ConnectionRegistry.h"
+#include "server/ILobbyActions.h"
 #include "server/MatchCoordinator.h"
 #include "server/RoomManager.h"
 #include "server/IRoomCommandRelay.h"
@@ -78,6 +79,7 @@ class WebSocketServer {
     std::string authContainerId_;
     RoomManager roomManager_;
     std::unique_ptr<IRoomCommandRelay> seatRelay_;
+    std::unique_ptr<ILobbyActions> lobby_;
     std::unique_ptr<AuthSeatCommandBridge> authSeatBridge_;
     std::unique_ptr<AuthControlBridge> authControlBridge_;
     std::unique_ptr<EdgeRoomUpdateBridge> edgeUpdateBridge_;
@@ -87,6 +89,8 @@ class WebSocketServer {
     bool running_ = false;
 
     bool publishControl(const AuthInboxEnvelope& envelope);
+    // Picks the local or relayed implementations that match role_.
+    void buildRoleStrategies();
 
     void onOpen(ConnectionHdl hdl);
     void onClose(ConnectionHdl hdl);

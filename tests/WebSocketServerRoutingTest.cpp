@@ -475,3 +475,13 @@ TEST_CASE("Routing: a seated player on an Edge") {
               Labels{"error:relay_unavailable"});
     }
 }
+
+TEST_CASE("Routing: a move on an Edge goes to the room channel") {
+    Fixture f;
+    f.seatPrivateMatch();
+    f.useEdge();
+
+    CHECK(f.reply("host", "WMe2e4").empty());
+    REQUIRE(f.published.size() == 1);
+    CHECK(f.published[0].first == roomCommandChannel("1"));
+}

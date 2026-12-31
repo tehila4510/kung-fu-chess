@@ -4,8 +4,10 @@
 #include "protocol/LobbyCommandParser.h"
 #include "protocol/StateSerializer.h"
 #include "server/CountingClientTransport.h"
+#include "server/LocalLobbyActions.h"
 #include "server/LocalRoomCommandRelay.h"
 #include "server/RedisRoomCommandRelay.h"
+#include "server/RelayLobbyActions.h"
 #include "server/RoomUpdatePublisher.h"
 #include "server/redis/ControlPubSubEnvelopes.h"
 #include "server/redis/InMemoryMatchmakingQueue.h"
@@ -152,13 +154,7 @@ WebSocketServer::WebSocketServer(std::unique_ptr<IUserRepository> usersRepo,
             "SERVER_ROLE=edge requires AUTH_CONTAINER_ID (Auth CONTAINER_ID)");
     }
 
-    if (role_ == ServerRole::Edge) {
-        seatRelay_ =
-            std::make_unique<RedisRoomCommandRelay>(*publisher_, containerId_);
-    } else {
-        seatRelay_ =
-            std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
-    }
+    buildRoleStrategies();
 
     // Only Auth/monolith are GameAllocator candidates.
     if (role_ != ServerRole::Edge) {
@@ -209,6 +205,27 @@ WebSocketServer::~WebSocketServer() {
         } catch (...) {
             // Best-effort only (crashes leave stale registry until Step 6 TTL).
         }
+    }
+}
+
+void WebSocketServer::buildRoleStrategies() {
+    // The constructor guarantees a publisher on Edge.
+    if (role_ == ServerRole::Edge && publisher_) {
+        seatRelay_ =
+            std::make_unique<RedisRoomCommandRelay>(*publisher_, containerId_);
+    } else {
+        seatRelay_ =
+            std::make_unique<LocalRoomCommandRelay>(roomManager_, registry_);
+    }
+    if (role_ == ServerRole::Edge) {
+        lobby_ = std::make_unique<RelayLobbyActions>(
+            registry_, *notifier_, containerId_,
+            [this](const AuthInboxEnvelope& envelope) {
+                return publishControl(envelope);
+            });
+    } else {
+        lobby_ = std::make_unique<LocalLobbyActions>(
+            roomManager_, matchCoordinator_, registry_, *notifier_, logger_);
     }
 }
 
@@ -516,134 +533,24 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                              client->state == ClientState::Queued ||
                              client->state == ClientState::WaitingInRoom;
         if (preSeat) {
-            if (role_ == ServerRole::Edge) {
-                AuthInboxEnvelope env;
-                env.userId = client->userId;
-                env.edgeId = containerId_;
-                env.username = client->username;
-                env.rating = client->rating;
-                if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
-                    if (!command.wellFormed) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("invalid_room_code"));
-                        return;
-                    }
-                    env.type = "create_room";
-                    env.code = command.code;
-                    if (!publishControl(env)) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("relay_unavailable"));
-                    }
-                    return;
-                }
-                if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
-                    if (!command.wellFormed) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("invalid_room_code"));
-                        return;
-                    }
-                    env.type = "join_room";
-                    env.code = command.code;
-                    if (!publishControl(env)) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("relay_unavailable"));
-                    }
-                    return;
-                }
-                if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
-                    env.type = "leave_room";
-                    if (!publishControl(env)) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("relay_unavailable"));
-                    }
-                    return;
-                }
-                if (command.kind == protocol::LobbyCommandKind::Play) {
-                    if (client->state == ClientState::WaitingInRoom) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("already_in_room"));
-                        return;
-                    }
-                    if (client->state == ClientState::Queued) {
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("already_searching"));
-                        return;
-                    }
-                    registry_.setQueued(hdl);
-                    env.type = "play";
-                    if (!publishControl(env)) {
-                        registry_.setAuthenticatedFromQueue(hdl);
-                        notifier_->send(hdl,
-                                 protocol::serializeErrorJson("relay_unavailable"));
-                        return;
-                    }
-                    return;
-                }
-                notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
-                return;
+            using protocol::LobbyCommandKind;
+            const bool needsCode = command.kind == LobbyCommandKind::CreateRoom ||
+                                   command.kind == LobbyCommandKind::JoinRoom;
+            if (needsCode && !command.wellFormed) {
+                notifier_->send(
+                    hdl, protocol::serializeErrorJson("invalid_room_code"));
+            } else if (command.kind == LobbyCommandKind::CreateRoom) {
+                lobby_->createRoom(hdl, command.code);
+            } else if (command.kind == LobbyCommandKind::JoinRoom) {
+                lobby_->joinRoom(hdl, command.code);
+            } else if (command.kind == LobbyCommandKind::LeaveRoom) {
+                lobby_->leaveRoom(hdl);
+            } else if (command.kind == LobbyCommandKind::Play) {
+                lobby_->play(hdl);
+            } else {
+                notifier_->send(hdl,
+                                protocol::serializeErrorJson("not_seated"));
             }
-            if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
-                if (!command.wellFormed) {
-                    notifier_->send(hdl, protocol::serializeErrorJson("invalid_room_code"));
-                    return;
-                }
-                const RoomCommandResult created =
-                    roomManager_.createWaitingRoom(hdl, command.code);
-                if (!created.errorReason.empty()) {
-                    notifier_->send(hdl, protocol::serializeErrorJson(created.errorReason));
-                    return;
-                }
-                notifier_->sendAll(created.messages);
-                return;
-            }
-            if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
-                if (!command.wellFormed) {
-                    notifier_->send(hdl, protocol::serializeErrorJson("invalid_room_code"));
-                    return;
-                }
-                const RoomCommandResult joined =
-                    roomManager_.joinWaitingRoom(hdl, command.code);
-                if (!joined.errorReason.empty()) {
-                    notifier_->send(hdl, protocol::serializeErrorJson(joined.errorReason));
-                    return;
-                }
-                notifier_->sendAll(joined.messages);
-                return;
-            }
-            if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
-                const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
-                if (!left.errorReason.empty()) {
-                    notifier_->send(hdl, protocol::serializeErrorJson(left.errorReason));
-                    return;
-                }
-                notifier_->sendAll(left.messages);
-                return;
-            }
-            if (command.kind == protocol::LobbyCommandKind::Play) {
-                if (client->state == ClientState::WaitingInRoom) {
-                    notifier_->send(hdl, protocol::serializeErrorJson("already_in_room"));
-                    return;
-                }
-                const MatchPlayResult play = matchCoordinator_.play(hdl);
-                if (play.kind == MatchPlayResult::Kind::Rejected) {
-                    notifier_->send(hdl, protocol::serializeErrorJson(play.rejectReason));
-                    return;
-                }
-                const ClientConn* after = registry_.getClient(hdl);
-                if (after != nullptr) {
-                    std::ostringstream oss;
-                    oss << "Player " << after->username << " entered queue (rating "
-                        << after->rating << ")";
-                    logger_.log(LogLevel::Info, "Matchmaking", oss.str());
-                }
-                if (play.kind == MatchPlayResult::Kind::Searching) {
-                    notifier_->send(hdl, protocol::serializeSearchingJson());
-                    return;
-                }
-                notifier_->sendAll(roomManager_.createMatch(play.white, play.black, true));
-                return;
-            }
-            notifier_->send(hdl, protocol::serializeErrorJson("not_seated"));
             return;
         }
 
@@ -658,30 +565,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
         }
 
         if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
-            if (role_ == ServerRole::Edge) {
-                AuthInboxEnvelope env;
-                env.type = "resign";
-                env.userId = client->userId;
-                env.edgeId = containerId_;
-                env.username = client->username;
-                env.rating = client->rating;
-                if (!client->boundRoomId.empty()) {
-                    env.roomId = client->boundRoomId;
-                } else if (client->matchId >= 0) {
-                    env.roomId = std::to_string(client->matchId);
-                }
-                if (!publishControl(env)) {
-                    notifier_->send(hdl,
-                             protocol::serializeErrorJson("relay_unavailable"));
-                }
-                return;
-            }
-            const RoomCommandResult resigned = roomManager_.resignSeat(hdl);
-            if (!resigned.errorReason.empty()) {
-                notifier_->send(hdl, protocol::serializeErrorJson(resigned.errorReason));
-                return;
-            }
-            notifier_->sendAll(resigned.messages);
+            lobby_->resign(hdl);
             return;
         }
 

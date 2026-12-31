@@ -191,6 +191,8 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         src/server_main.cpp
         src/server/WebSocketServer.cpp
         src/server/ClientNotifier.cpp
+        src/server/LocalLobbyActions.cpp
+        src/server/RelayLobbyActions.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
@@ -294,9 +296,12 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/WebSocketServerRoutingTest.cpp
         tests/LobbyCommandParserTest.cpp
         tests/ClientNotifierTest.cpp
+        tests/LobbyActionsTest.cpp
         tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
         src/server/ClientNotifier.cpp
+        src/server/LocalLobbyActions.cpp
+        src/server/RelayLobbyActions.cpp
         src/server/ConnectionRegistry.cpp
         src/server/MatchCoordinator.cpp
         src/server/RoomManager.cpp
