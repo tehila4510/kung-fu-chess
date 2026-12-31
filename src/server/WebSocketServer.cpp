@@ -1,6 +1,7 @@
 #include "server/WebSocketServer.h"
 
 #include "auth/PostgresUserRepository.h"
+#include "protocol/LobbyCommandParser.h"
 #include "protocol/StateSerializer.h"
 #include "server/CountingClientTransport.h"
 #include "server/LocalRoomCommandRelay.h"
@@ -505,8 +506,11 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             return;
         }
 
+        const protocol::LobbyCommand command =
+            protocol::parseLobbyCommand(line);
+
         if (client->state == ClientState::Viewer) {
-            if (line == "LEAVE_ROOM") {
+            if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                 const RoomCommandResult left = roomManager_.leaveSpectator(hdl);
                 if (!left.errorReason.empty()) {
                     sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
@@ -515,8 +519,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 sendAll(left.messages);
                 return;
             }
-            if (line == "PLAY" || line.rfind("CREATE_ROOM", 0) == 0 ||
-                line.rfind("JOIN_ROOM", 0) == 0) {
+            if (command.kind != protocol::LobbyCommandKind::Other) {
                 sendJson(hdl, protocol::serializeErrorJson("viewer_cannot_play"));
             } else {
                 sendJson(hdl, protocol::serializeErrorJson("viewer_readonly"));
@@ -534,38 +537,35 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 env.edgeId = containerId_;
                 env.username = client->username;
                 env.rating = client->rating;
-                if (line.rfind("CREATE_ROOM", 0) == 0) {
-                    std::string code;
-                    if (line.size() > 11 && line[11] == ' ') {
-                        code = line.substr(12);
-                    } else if (line != "CREATE_ROOM") {
+                if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
+                    if (!command.wellFormed) {
                         sendJson(hdl,
                                  protocol::serializeErrorJson("invalid_room_code"));
                         return;
                     }
                     env.type = "create_room";
-                    env.code = code;
+                    env.code = command.code;
                     if (!publishControl(env)) {
                         sendJson(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                     }
                     return;
                 }
-                if (line.rfind("JOIN_ROOM", 0) == 0) {
-                    if (line.size() <= 10 || line[9] != ' ') {
+                if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
+                    if (!command.wellFormed) {
                         sendJson(hdl,
                                  protocol::serializeErrorJson("invalid_room_code"));
                         return;
                     }
                     env.type = "join_room";
-                    env.code = line.substr(10);
+                    env.code = command.code;
                     if (!publishControl(env)) {
                         sendJson(hdl,
                                  protocol::serializeErrorJson("relay_unavailable"));
                     }
                     return;
                 }
-                if (line == "LEAVE_ROOM") {
+                if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                     env.type = "leave_room";
                     if (!publishControl(env)) {
                         sendJson(hdl,
@@ -573,7 +573,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                     }
                     return;
                 }
-                if (line == "PLAY") {
+                if (command.kind == protocol::LobbyCommandKind::Play) {
                     if (client->state == ClientState::WaitingInRoom) {
                         sendJson(hdl,
                                  protocol::serializeErrorJson("already_in_room"));
@@ -597,16 +597,13 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 sendJson(hdl, protocol::serializeErrorJson("not_seated"));
                 return;
             }
-            if (line.rfind("CREATE_ROOM", 0) == 0) {
-                std::string code;
-                if (line.size() > 11 && line[11] == ' ') {
-                    code = line.substr(12);
-                } else if (line != "CREATE_ROOM") {
+            if (command.kind == protocol::LobbyCommandKind::CreateRoom) {
+                if (!command.wellFormed) {
                     sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
                     return;
                 }
                 const RoomCommandResult created =
-                    roomManager_.createWaitingRoom(hdl, code);
+                    roomManager_.createWaitingRoom(hdl, command.code);
                 if (!created.errorReason.empty()) {
                     sendJson(hdl, protocol::serializeErrorJson(created.errorReason));
                     return;
@@ -614,13 +611,13 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 sendAll(created.messages);
                 return;
             }
-            if (line.rfind("JOIN_ROOM", 0) == 0) {
-                if (line.size() <= 10 || line[9] != ' ') {
+            if (command.kind == protocol::LobbyCommandKind::JoinRoom) {
+                if (!command.wellFormed) {
                     sendJson(hdl, protocol::serializeErrorJson("invalid_room_code"));
                     return;
                 }
                 const RoomCommandResult joined =
-                    roomManager_.joinWaitingRoom(hdl, line.substr(10));
+                    roomManager_.joinWaitingRoom(hdl, command.code);
                 if (!joined.errorReason.empty()) {
                     sendJson(hdl, protocol::serializeErrorJson(joined.errorReason));
                     return;
@@ -628,7 +625,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 sendAll(joined.messages);
                 return;
             }
-            if (line == "LEAVE_ROOM") {
+            if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
                 const RoomCommandResult left = roomManager_.cancelWaitingRoom(hdl);
                 if (!left.errorReason.empty()) {
                     sendJson(hdl, protocol::serializeErrorJson(left.errorReason));
@@ -637,7 +634,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
                 sendAll(left.messages);
                 return;
             }
-            if (line == "PLAY") {
+            if (command.kind == protocol::LobbyCommandKind::Play) {
                 if (client->state == ClientState::WaitingInRoom) {
                     sendJson(hdl, protocol::serializeErrorJson("already_in_room"));
                     return;
@@ -675,7 +672,7 @@ void WebSocketServer::onMessage(ConnectionHdl hdl, WsServer::message_ptr msg) {
             return;
         }
 
-        if (line == "LEAVE_ROOM") {
+        if (command.kind == protocol::LobbyCommandKind::LeaveRoom) {
             if (role_ == ServerRole::Edge) {
                 AuthInboxEnvelope env;
                 env.type = "resign";

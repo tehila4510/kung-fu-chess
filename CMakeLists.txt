@@ -30,7 +30,9 @@ set(PROTOCOL_COMMON_SOURCES
     src/protocol/Algebraic.cpp
     src/protocol/CommandParser.cpp
 )
-set(PROTOCOL_SERVER_SOURCES src/protocol/StateSerializer.cpp)
+set(PROTOCOL_SERVER_SOURCES
+    src/protocol/StateSerializer.cpp
+    src/protocol/LobbyCommandParser.cpp)
 set(PROTOCOL_CLIENT_SOURCES src/protocol/StateDeserializer.cpp)
 
 add_library(kfc_model STATIC ${MODEL_CORE_SOURCES})
@@ -289,6 +291,7 @@ if(EXISTS "${WEBSOCKETPP_DIR}/websocketpp/server.hpp"
         tests/RoomUpdatePublishTest.cpp
         tests/AuthControlDeliveryTest.cpp
         tests/WebSocketServerRoutingTest.cpp
+        tests/LobbyCommandParserTest.cpp
         tests/WebSocketServerTestPeer.cpp
         src/server/WebSocketServer.cpp
         src/server/ConnectionRegistry.cpp
