@@ -92,3 +92,8 @@ void RelayLobbyActions::resign(ConnectionHdl hdl) {
     }
     forward(hdl, envelope);
 }
+
+// The viewer list is on Auth, so leaving is its decision too.
+void RelayLobbyActions::stopWatching(ConnectionHdl hdl) {
+    forwardRoomRequest(hdl, "leave_room", "");
+}

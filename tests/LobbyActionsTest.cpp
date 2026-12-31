@@ -158,3 +158,23 @@ TEST_CASE("LocalLobbyActions answers from this process") {
               std::vector<std::string>{protocol::serializeSearchingJson()});
     }
 }
+
+TEST_CASE("RelayLobbyActions asks Auth to stop watching") {
+    RelayFixture f;
+    f.registry.setViewer(f.hdl, "alice", 1200, -1);
+    f.lobby.stopWatching(f.hdl);
+
+    REQUIRE(f.published.size() == 1);
+    CHECK(f.published[0].type == "leave_room");
+    CHECK(f.published[0].userId == 1);
+    // Only the answer from Auth changes the state.
+    CHECK(f.state() == ClientState::Viewer);
+    CHECK(f.transport.sent.empty());
+}
+
+TEST_CASE("LocalLobbyActions refuses to stop watching for a non viewer") {
+    LocalFixture f;
+    f.lobby.stopWatching(f.hdl);
+    CHECK(f.transport.sent == std::vector<std::string>{
+                                  protocol::serializeErrorJson("not_seated")});
+}

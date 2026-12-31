@@ -12,12 +12,11 @@ const std::string kBindRoomPrefix = "BIND_ROOM ";
 }  // namespace
 
 ClientMessageRouter::ClientMessageRouter(
-    ConnectionRegistry& registry, ClientNotifier& notifier, RoomManager& rooms,
+    ConnectionRegistry& registry, ClientNotifier& notifier,
     SessionTicketService& tickets, ILobbyActions& lobby,
     IRoomCommandRelay& seatRelay, AuthFn authenticate)
     : registry_(registry),
       notifier_(notifier),
-      rooms_(rooms),
       tickets_(tickets),
       lobby_(lobby),
       seatRelay_(seatRelay),
@@ -61,14 +60,8 @@ void ClientMessageRouter::onViewer(ConnectionHdl hdl,
                                    const std::string& line) {
     const protocol::LobbyCommandKind kind =
         protocol::parseLobbyCommand(line).kind;
-    // Watching is always local, also on Edge.
     if (kind == protocol::LobbyCommandKind::LeaveRoom) {
-        const RoomCommandResult left = rooms_.leaveSpectator(hdl);
-        if (!left.errorReason.empty()) {
-            sendError(hdl, left.errorReason);
-            return;
-        }
-        notifier_.sendAll(left.messages);
+        lobby_.stopWatching(hdl);
         return;
     }
     sendError(hdl, kind != protocol::LobbyCommandKind::Other

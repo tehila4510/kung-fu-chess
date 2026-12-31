@@ -638,6 +638,21 @@ RoomCommandResult RoomManager::leaveSpectator(ConnectionHdl hdl) {
     return result;
 }
 
+RoomCommandResult RoomManager::leaveSpectatorByUserId(std::int64_t userId) {
+    RoomCommandResult result;
+    for (auto& entry : rooms_) {
+        if (!entry.second->removeSpectator(userId)) {
+            continue;
+        }
+        result.messages.push_back(
+            toUserId(userId, protocol::serializeRoomLeftJson()));
+        logInfo("Spectator", "Viewer left match " + std::to_string(entry.first));
+        return result;
+    }
+    result.errorReason = "not_seated";
+    return result;
+}
+
 RoomCommandResult RoomManager::resignSeat(ConnectionHdl hdl) {
     const ClientConn* client = registry_.getClient(hdl);
     if (client == nullptr || client->state != ClientState::Seated ||

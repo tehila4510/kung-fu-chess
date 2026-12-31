@@ -149,6 +149,8 @@ public:
     void removeSpectator(int matchId, ConnectionHdl hdl);
     // Viewer LEAVE_ROOM: remove from spectator list, return Authenticated + room_left.
     RoomCommandResult leaveSpectator(ConnectionHdl hdl);
+    // Auth path: no local registry. "not_seated" when the user watches nothing.
+    RoomCommandResult leaveSpectatorByUserId(std::int64_t userId);
     // Seated LEAVE_ROOM: immediate forfeit (not soft-disconnect); reuses endGame + finishEndedMatch.
     RoomCommandResult resignSeat(ConnectionHdl hdl);
     RoomCommandResult resignSeatByUserId(std::int64_t userId);

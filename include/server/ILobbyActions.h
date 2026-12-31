@@ -19,6 +19,8 @@ public:
     virtual void leaveRoom(ConnectionHdl hdl) = 0;
     // Leaves a seat in a live match.
     virtual void resign(ConnectionHdl hdl) = 0;
+    // A viewer stops watching a live match.
+    virtual void stopWatching(ConnectionHdl hdl) = 0;
 };
 
 #endif

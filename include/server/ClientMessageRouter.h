@@ -5,7 +5,6 @@
 #include "server/ClientNotifier.h"
 #include "server/ILobbyActions.h"
 #include "server/IRoomCommandRelay.h"
-#include "server/RoomManager.h"
 #include "server/redis/SessionTicketService.h"
 
 #include <functional>
@@ -25,7 +24,6 @@ private:
 
     ConnectionRegistry& registry_;
     ClientNotifier& notifier_;
-    RoomManager& rooms_;
     SessionTicketService& tickets_;
     ILobbyActions& lobby_;
     IRoomCommandRelay& seatRelay_;
@@ -47,7 +45,7 @@ private:
 
 public:
     ClientMessageRouter(ConnectionRegistry& registry, ClientNotifier& notifier,
-                        RoomManager& rooms, SessionTicketService& tickets,
+                        SessionTicketService& tickets,
                         ILobbyActions& lobby, IRoomCommandRelay& seatRelay,
                         AuthFn authenticate);
 

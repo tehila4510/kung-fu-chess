@@ -320,10 +320,20 @@ TEST_CASE("Routing: a viewer") {
         CHECK(f.reply("viewer", "LEAVE_ROOM") == Labels{"room_left"});
         CHECK(f.client("viewer").state == ClientState::Authenticated);
     }
-    SUBCASE("LEAVE_ROOM stays local on an Edge") {
+    SUBCASE("LEAVE_ROOM on an Edge is decided by Auth") {
         f.useEdge();
-        CHECK(f.reply("viewer", "LEAVE_ROOM") == Labels{"room_left"});
-        CHECK(f.published.empty());
+        CHECK(f.reply("viewer", "LEAVE_ROOM").empty());
+        CHECK(f.onlyEnvelope().type == "leave_room");
+        CHECK(f.client("viewer").state == ClientState::Viewer);
+    }
+    SUBCASE("closing the connection on an Edge tells Auth") {
+        f.useEdge();
+        const std::int64_t userId = f.client("viewer").userId;
+        WebSocketServerTestPeer::invokeOnClose(f.server, f.hdls.at("viewer"));
+        const AuthInboxEnvelope envelope = f.onlyEnvelope();
+        CHECK(envelope.type == "disconnect");
+        CHECK(envelope.userId == userId);
+        CHECK(envelope.roomId.empty());
     }
 }
 

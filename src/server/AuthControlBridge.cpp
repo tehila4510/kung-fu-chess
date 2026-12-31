@@ -387,6 +387,15 @@ void AuthControlBridge::handleLeaveRoom(const AuthInboxEnvelope& envelope) {
         return;
     }
 
+    const RoomCommandResult stopped =
+        rooms_.leaveSpectatorByUserId(envelope.userId);
+    if (stopped.errorReason.empty()) {
+        EdgeClientDirective d;
+        d.setState = "clear_seat";
+        deliverRoomCommand(stopped, envelope.userId, d);
+        return;
+    }
+
     EdgeClientDirective d;
     d.setState = "authenticated";
     d.messages.push_back(protocol::serializeErrorJson("not_seated"));
@@ -399,6 +408,8 @@ void AuthControlBridge::handleDisconnect(const AuthInboxEnvelope& envelope) {
 
     if (envelope.roomId.empty()) {
         rooms_.cancelWaitingRoomForUser(envelope.userId, false);
+        // Nobody is left to tell, the viewer's connection is gone.
+        rooms_.leaveSpectatorByUserId(envelope.userId);
         return;
     }
 

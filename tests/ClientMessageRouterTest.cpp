@@ -1,14 +1,10 @@
 #include "doctest.h"
-#include "FakeUserRepository.h"
 #include "WebSocketServerTestPeer.h"
 #include "protocol/StateSerializer.h"
 #include "server/ClientMessageRouter.h"
-#include "server/redis/GameAllocator.h"
-#include "server/redis/InMemoryRoutingStore.h"
 #include "server/redis/InMemorySessionTicketStore.h"
 
 #include <memory>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -39,6 +35,7 @@ public:
     }
     void leaveRoom(ConnectionHdl) override { calls.push_back("leave"); }
     void resign(ConnectionHdl) override { calls.push_back("resign"); }
+    void stopWatching(ConnectionHdl) override { calls.push_back("stop"); }
 };
 
 class RecordingRelay : public IRoomCommandRelay {
@@ -57,20 +54,13 @@ struct RouterFixture {
     ConnectionRegistry registry;
     PayloadTransport transport;
     ClientNotifier notifier{registry, transport};
-    FakeUserRepository repo;
-    UserService users{repo};
-    std::ostringstream out;
     InMemorySessionTicketStore ticketStore;
     SessionTicketService tickets{std::string("test-secret"), ticketStore};
-    InMemoryRoutingStore routing;
-    GameAllocator allocator{routing};
-    RoomManager rooms{registry, users,  tickets,       routing,
-                      allocator, out,   "assets/sounds", out};
     RecordingLobby lobby;
     RecordingRelay relay;
     Calls authLines;
     ClientMessageRouter router{
-        registry,  notifier, rooms, tickets, lobby, relay,
+        registry,  notifier, tickets, lobby, relay,
         [this](ConnectionHdl, const std::string& line) {
             authLines.push_back(line);
         }};
@@ -156,4 +146,7 @@ TEST_CASE("ClientMessageRouter keeps a viewer read only") {
     CHECK(f.transport.sent == f.error("viewer_readonly"));
     CHECK(f.relay.requests.empty());
     CHECK(f.lobby.calls.empty());
+
+    f.router.route(f.hdl, "LEAVE_ROOM");
+    CHECK(f.lobby.calls == Calls{"stop"});
 }

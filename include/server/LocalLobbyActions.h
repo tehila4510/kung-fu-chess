@@ -29,6 +29,7 @@ public:
     void joinRoom(ConnectionHdl hdl, const std::string& code) override;
     void leaveRoom(ConnectionHdl hdl) override;
     void resign(ConnectionHdl hdl) override;
+    void stopWatching(ConnectionHdl hdl) override;
 };
 
 #endif

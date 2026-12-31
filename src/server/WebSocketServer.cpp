@@ -228,7 +228,7 @@ void WebSocketServer::buildRoleStrategies() {
     }
     // Holds references to the two above, so it is rebuilt with them.
     router_ = std::make_unique<ClientMessageRouter>(
-        registry_, *notifier_, roomManager_, tickets_, *lobby_, *seatRelay_,
+        registry_, *notifier_, tickets_, *lobby_, *seatRelay_,
         [this](ConnectionHdl hdl, const std::string& line) {
             handleAuth(hdl, line);
         });
@@ -294,7 +294,8 @@ void WebSocketServer::onClose(ConnectionHdl hdl) {
             env.rating = client.rating;
             if (client.state == ClientState::WaitingInRoom ||
                 client.state == ClientState::Queued ||
-                client.state == ClientState::Seated) {
+                client.state == ClientState::Seated ||
+                client.state == ClientState::Viewer) {
                 if (client.state == ClientState::Seated && client.matchId >= 0) {
                     env.type = "disconnect";
                     env.roomId = std::to_string(client.matchId);

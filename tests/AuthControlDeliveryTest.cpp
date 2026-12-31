@@ -273,3 +273,52 @@ TEST_CASE("AuthControlBridge frees everyone when a match ends") {
         CHECK(fixture.publisher.published.empty());
     }
 }
+
+TEST_CASE("AuthControlBridge lets a viewer go") {
+    BridgeFixture fixture;
+    fixture.repo.insertUser("carol", "hash", 1200);  // userId 3
+    fixture.routing.setUserEdge(3, "edge-2");
+    fixture.send("join_room", 3, "carol", "", "PAIR1");
+    fixture.publisher.published.clear();
+
+    // Whether the next move is still addressed to carol.
+    const auto carolGetsMoves = [&fixture] {
+        const RoomCommandResult moved =
+            fixture.rooms.handleSeatedCommandByUserId(
+                "1", 1, "WMe2e4", std::chrono::steady_clock::now());
+        for (const OutboundMessage& message : moved.messages) {
+            if (message.userId == 3) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    SUBCASE("leave_room") {
+        fixture.send("leave_room", 3, "carol");
+        CHECK(releasedUsers(fixture.publisher) ==
+              std::vector<std::int64_t>{3});
+        fixture.checkDeliveredOnce();
+        CHECK_FALSE(carolGetsMoves());
+    }
+
+    SUBCASE("leaving twice is refused") {
+        fixture.send("leave_room", 3, "carol");
+        fixture.publisher.published.clear();
+        fixture.send("leave_room", 3, "carol");
+        REQUIRE(fixture.publisher.published.size() == 1);
+        CHECK(fixture.publisher.published[0].message.find("not_seated") !=
+              std::string::npos);
+    }
+
+    SUBCASE("disconnect") {
+        fixture.send("disconnect", 3, "carol");
+        CHECK(fixture.publisher.published.empty());
+        CHECK_FALSE(carolGetsMoves());
+    }
+
+    SUBCASE("a player disconnecting from the lobby removes no viewer") {
+        fixture.send("disconnect", 1, "alice");
+        CHECK(carolGetsMoves());
+    }
+}

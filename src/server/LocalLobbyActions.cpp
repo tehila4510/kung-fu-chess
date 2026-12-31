@@ -67,3 +67,7 @@ void LocalLobbyActions::leaveRoom(ConnectionHdl hdl) {
 void LocalLobbyActions::resign(ConnectionHdl hdl) {
     deliver(hdl, rooms_.resignSeat(hdl));
 }
+
+void LocalLobbyActions::stopWatching(ConnectionHdl hdl) {
+    deliver(hdl, rooms_.leaveSpectator(hdl));
+}
